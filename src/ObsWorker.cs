@@ -105,7 +105,7 @@ sealed class ObsWorker : IDisposable
             audioSource=obs_source_create("wasapi_output_capture","System sound",data.Handle,IntPtr.Zero);
             Require(audioSource,"系统声音捕获"); obs_set_output_source(1,audioSource);
         }
-        using(var data=new Data(new {rate_control="CQP",cqp=settings.Quality,preset="p3",preset2="p3",tune="hq",multipass="disabled",lookahead=false,psycho_aq=false,bf=0,keyint_sec=2}))
+        using(var data=new Data(new {rate_control="CQP",cqp=settings.Quality,preset="p3",tune="hq",multipass="disabled",lookahead=false,adaptive_quantization=true,bf=0,keyint_sec=2}))
             videoEncoder=obs_video_encoder_create("obs_nvenc_h264_tex","Shared NVENC",data.Handle,IntPtr.Zero);
         Require(videoEncoder,"NVENC 编码器"); obs_encoder_set_video(videoEncoder,obs_get_video());
         // Replay output is audiovisual; encode silence too when desktop audio is disabled.

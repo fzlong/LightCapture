@@ -7,7 +7,7 @@ if(args.FirstOrDefault()=="--benchmark")
     string folder=Path.GetFullPath(args[1]);var results=new List<object>();
     foreach(string name in new[]{"ui","gradient"})
     {
-        var settings=new Settings {GifFps=15,GifMaxSide=960,GifQuality=80};
+        var settings=new Settings();
         var result=await GifExporter.Export(Path.Combine(folder,name+".mkv"),Path.Combine(folder,name+"-current.gif"),settings);
         if(result.Encoder!="gifski") throw new Exception("Fast encoder was not selected.");
         using var image=Image.FromFile(result.File);
@@ -40,6 +40,11 @@ Settings.Upgrade(old);
 if(old.Hotkeys.Length!=6||old.Hotkeys[0]!="Ctrl+Z"||old.Hotkeys[5]!="Alt+2") throw new Exception("Old hotkey migration failed.");
 if(RegionSelector.Between(new(100,200),new(-400,-100),new(-1920,-1080,3840,2160))!=new Rectangle(-400,-100,500,300)) throw new Exception("Reverse/multi-monitor region geometry failed.");
 var s=new Settings { GifFps=15,GifMaxSide=640,GifMaxSeconds=60 };
+var options=GifExporter.GifskiArguments("clip.gif",640,360,s);
+if(options[Array.IndexOf(options,"--quality")+1]!="85" || options[Array.IndexOf(options,"--lossy-quality")+1]!="70")
+    throw new Exception("Palette and lossy quality must reach gifski independently.");
+if(GifExporter.GifskiArguments("clip.gif",640,360,new Settings {GifLossyQuality=0}).Contains("--lossy-quality"))
+    throw new Exception("Follow mode overrides the encoder's quality choice.");
 var capture=GifRecorder.CaptureArguments(new(-400,20,300,200),s,"out.mkv");
 if(capture[Array.IndexOf(capture,"-offset_x")+1]!="-400") throw new Exception("Negative display coordinates lost.");
 Console.WriteLine("PASS: configuration migration and reverse/negative-coordinate selection.");

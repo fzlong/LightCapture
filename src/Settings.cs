@@ -7,7 +7,7 @@ sealed class Settings
     public string SaveFolder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"LightCapture");
     public int Fps { get; set; } = 60;
     public int ReplaySeconds { get; set; } = 60;
-    public int Quality { get; set; } = 23;
+    public int Quality { get; set; } = 20;
     public int CacheMegabytes { get; set; } = 512;
     public int DisplayIndex { get; set; }
     // OBS display capture: 0 auto, 1 WGC, 2 DXGI. Same values retained for screenshot compatibility.
@@ -16,9 +16,11 @@ sealed class Settings
     public bool StartMinimized { get; set; }
     public bool ReplayOnLaunch { get; set; }
     public int GifFps { get; set; } = 15;
-    public int GifMaxSide { get; set; } = 960;
+    public int GifMaxSide { get; set; } = 1152;
     public int GifMaxSeconds { get; set; } = 60;
-    public int GifQuality { get; set; } = 80;
+    public int GifQuality { get; set; } = 85;
+    public int GifLossyQuality { get; set; } = 70; // Zero lets gifski follow GifQuality.
+    public int QualityDefaultsVersion { get; set; } = 1;
     public int HotkeySchemaVersion { get; set; } = 1;
     public string[] Hotkeys { get; set; } = ["Alt+Z","Alt+4","Alt+Shift+F10","Alt+3","Alt+R","Alt+2"];
     public static readonly string DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LightCapture");
@@ -31,8 +33,20 @@ sealed class Settings
     {
         var value=JsonSerializer.Deserialize<Settings>(json)??new();
         using var document=JsonDocument.Parse(json);
-        if(!document.RootElement.TryGetProperty(nameof(HotkeySchemaVersion),out _)) value.HotkeySchemaVersion=0;
-        if(!document.RootElement.TryGetProperty(nameof(Hotkeys),out _)) value.Hotkeys=[];
+        var root=document.RootElement;
+        if(!root.TryGetProperty(nameof(QualityDefaultsVersion),out _) || value.QualityDefaultsVersion<1)
+        {
+            var defaults=new Settings();
+            if(value.Quality==23) value.Quality=defaults.Quality;
+            if(value.GifMaxSide==960) value.GifMaxSide=defaults.GifMaxSide;
+            if(!root.TryGetProperty(nameof(GifQuality),out _) || value.GifQuality==80)
+                value.GifQuality=defaults.GifQuality;
+            else if(!root.TryGetProperty(nameof(GifLossyQuality),out _))
+                value.GifLossyQuality=0; // Older custom quality settings controlled both stages.
+            value.QualityDefaultsVersion=defaults.QualityDefaultsVersion;
+        }
+        if(!root.TryGetProperty(nameof(HotkeySchemaVersion),out _)) value.HotkeySchemaVersion=0;
+        if(!root.TryGetProperty(nameof(Hotkeys),out _)) value.Hotkeys=[];
         return Upgrade(value);
     }
     internal static Settings Upgrade(Settings value)
@@ -49,6 +63,7 @@ sealed class Settings
         else value.Hotkeys=Enumerable.Range(0,defaults.Hotkeys.Length).Select(i=>value.Hotkeys?.ElementAtOrDefault(i) is {Length:>0} saved?saved:defaults.Hotkeys[i]).ToArray();
         value.GifFps=Math.Clamp(value.GifFps,8,30); value.GifMaxSide=Math.Clamp(value.GifMaxSide,320,1920); value.GifMaxSeconds=Math.Clamp(value.GifMaxSeconds,10,300);
         value.GifQuality=Math.Clamp(value.GifQuality,50,100);
+        value.GifLossyQuality=Math.Clamp(value.GifLossyQuality,0,100);
         return value;
     }
     public void Save() { Directory.CreateDirectory(DataFolder); File.WriteAllText(Path.Combine(DataFolder,"settings.json"),JsonSerializer.Serialize(this,new JsonSerializerOptions { WriteIndented=true })); }

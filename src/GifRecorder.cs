@@ -52,9 +52,16 @@ static class GifExporter
         finally {try {Directory.Delete(dir,true);} catch(IOException) { }}
     }
     internal static string GifskiFilter(Settings settings)=>Normalize(settings)+":out_color_matrix=bt709:out_range=tv,format=yuv444p";
-    internal static string[] GifskiArguments(string output,int width,int height,Settings settings)=>
-        ["--fast","--fps",settings.GifFps.ToString(CultureInfo.InvariantCulture),"--quality",Math.Clamp(settings.GifQuality,50,100).ToString(CultureInfo.InvariantCulture),
-         "--width",width.ToString(CultureInfo.InvariantCulture),"--height",height.ToString(CultureInfo.InvariantCulture),"--repeat","0","--quiet","--y4m-color-override","bt709","--output",output,"-"];
+    internal static string[] GifskiArguments(string output,int width,int height,Settings settings)
+    {
+        var culture=CultureInfo.InvariantCulture;
+        string[] compression=settings.GifLossyQuality>0
+            ? ["--lossy-quality",Math.Clamp(settings.GifLossyQuality,1,100).ToString(culture)]
+            : [];
+        return ["--fast","--fps",settings.GifFps.ToString(culture),"--quality",Math.Clamp(settings.GifQuality,50,100).ToString(culture),
+            ..compression,"--width",width.ToString(culture),"--height",height.ToString(culture),
+            "--repeat","0","--quiet","--y4m-color-override","bt709","--output",output,"-"];
+    }
     static async Task EncodeGifski(string input,string output,Settings settings,string gifski)
     {
         using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(Math.Max(180,settings.GifMaxSeconds*4)));

@@ -21,7 +21,7 @@ sealed class MainWindow : Form
     Task? captureMaintenance;
     int fpsRequest;
     TextBox folder=null!;
-    NumericUpDown fpsInput=null!,secondsInput=null!,cacheInput=null!,displayInput=null!,qualityInput=null!,gifFps=null!,gifSize=null!,gifSeconds=null!,gifQuality=null!;
+    NumericUpDown fpsInput=null!,secondsInput=null!,cacheInput=null!,displayInput=null!,qualityInput=null!,gifFps=null!,gifSize=null!,gifSeconds=null!,gifQuality=null!,gifLossyQuality=null!;
     ComboBox captureMethod=null!;
     CheckBox systemAudio=null!,minimized=null!,autoStart=null!,replayOnStart=null!;
     readonly string[] names=["呼出 / 收起菜单","录制开始 / 停止","即时回放开关","保存最近回放","FPS 显示开关","框选 GIF / 停止保存"];
@@ -112,7 +112,7 @@ sealed class MainWindow : Form
         captureMethod=new() { DropDownStyle=ComboBoxStyle.DropDownList };
         captureMethod.Items.AddRange(["OBS 自动（显示器连续捕获）","OBS Windows Graphics Capture","OBS Desktop Duplication"]);
         captureMethod.SelectedIndex=Math.Clamp(settings.CaptureMethod,0,2); Add("捕获方式",captureMethod);
-        qualityInput=Number(settings.Quality,15,35); Add("CQ（越低越清晰）",qualityInput);
+        qualityInput=Number(settings.Quality,15,35); Add("录像 / 回放 CQP（低更清晰）",qualityInput);
         systemAudio=new() { Text="录制系统播放声音",Checked=settings.SystemAudio }; Add("系统声音",systemAudio);
         autoStart=new() { Text="登录 Windows 后启动（立即生效）",Checked=Settings.AutoStart }; Add("开机启动",autoStart);
         autoStart.CheckedChanged+=(_,_)=>ApplyAutoStart();
@@ -121,7 +121,8 @@ sealed class MainWindow : Form
         gifFps=Number(settings.GifFps,8,30); Add("GIF 帧率",gifFps);
         gifSize=Number(settings.GifMaxSide,320,1920); Add("GIF 最长边（像素）",gifSize);
         gifSeconds=Number(settings.GifMaxSeconds,10,300); Add("GIF 最长录制（秒）",gifSeconds);
-        gifQuality=Number(settings.GifQuality,50,100); Add("GIF 质量（50–100）",gifQuality);
+        gifQuality=Number(settings.GifQuality,50,100); Add("GIF 色彩与运动质量",gifQuality);
+        gifLossyQuality=Number(settings.GifLossyQuality,0,100); Add("GIF 压缩质量（0 跟随）",gifLossyQuality);
         for(int i=0;i<names.Length;i++) { var t=new TextBox { Text=settings.Hotkeys.ElementAtOrDefault(i)??new Settings().Hotkeys[i] }; keyBoxes.Add(t); Add(names[i],t); }
         var save=new Button { Text="保存设置并重新注册快捷键" }; save.Click+=(_,_)=>SaveSettings(); Add("",save);
         var help=new Label { AutoSize=true,MaximumSize=new Size(450,0),Text="录制选定显示器的全部内容：游戏、桌面、切换过程都进入同一份回放，切回桌面不会清空缓存。\n快捷键冲突时，请关闭 NVIDIA Overlay 或修改按键。FPS 首次开启需管理员授权；独占全屏可能遮挡 FPS 浮窗。\nOBS 以关键帧保留回放，达到内存上限时保留较新的画面；缓存显示为估算值。" };
@@ -139,6 +140,7 @@ sealed class MainWindow : Form
             settings.DisplayIndex=(int)displayInput.Value; settings.CaptureMethod=captureMethod.SelectedIndex; settings.Quality=(int)qualityInput.Value; settings.SystemAudio=systemAudio.Checked;
             settings.StartMinimized=minimized.Checked; settings.ReplayOnLaunch=replayOnStart.Checked; settings.Hotkeys=keys;
             settings.GifFps=(int)gifFps.Value; settings.GifMaxSide=(int)gifSize.Value; settings.GifMaxSeconds=(int)gifSeconds.Value; settings.GifQuality=(int)gifQuality.Value;
+            settings.GifLossyQuality=(int)gifLossyQuality.Value;
             settings.Save(); RegisterKeys(); RefreshState(); Notify(conflicts.Count==0?"设置已保存":"设置已保存，但存在快捷键冲突："+string.Join("、",conflicts));
         }
         catch(Exception ex) { Notify(ex.Message); }
