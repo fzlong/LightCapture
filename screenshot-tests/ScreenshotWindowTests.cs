@@ -64,7 +64,8 @@ static class ScreenshotWindowTests
         }
 
         var selection=new Rectangle(0,0,180,90);
-        int sent=0;
+        int sent=0,notifications=0;
+        void Started()=>notifications++;
         Task<ScreenshotReading> Read(byte[] png,CancellationToken token)
         {
             Regression.Check(png.SequenceEqual(saved.Png) && !token.IsCancellationRequested,"Wrong screenshot or canceled recognition.");
@@ -74,23 +75,29 @@ static class ScreenshotWindowTests
         using(var skipped=new ScreenshotResultWindow(selection))
         {
             var saving=new TaskCompletionSource<SavedScreenshot>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var presentation=skipped.PresentAsync(saving.Task,Read);
+            var presentation=skipped.PresentAsync(saving.Task,Read,Started);
             Key(skipped,Keys.Enter);
             using var image=new Bitmap(saved.Path);
             var afterSkip=DesktopScreenshot.Save(image,Path.GetDirectoryName(saved.Path)!,DateTime.Now);
             saving.SetResult(afterSkip);
             await presentation;
-            Regression.Check(sent==0 && File.Exists(afterSkip.Path),"Enter must allow saving to finish without sending a request.");
+            Regression.Check(sent==0 && notifications==0 && File.Exists(afterSkip.Path),"Enter must allow saving to finish quietly.");
         }
         using(var shown=new ScreenshotResultWindow(selection))
         {
             var elapsed=Stopwatch.StartNew();
-            var presentation=shown.PresentAsync(Task.FromResult(saved),Read);
+            TimeSpan? notifiedAt=null;
+            var presentation=shown.PresentAsync(Task.FromResult(saved),Read,()=>
+            {
+                Regression.Check(sent==0,"Start notification came after recognition.");
+                notifiedAt=elapsed.Elapsed;
+                Started();
+            });
             await Task.Delay(100);
-            Regression.Check(sent==0,"Sent image during the skip window.");
+            Regression.Check(sent==0 && notifications==0,"Recognition or notification during the skip window.");
             await presentation;
             string text=shown.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<TextBox>().Single().Text;
-            Regression.Check(sent==1 && elapsed.Elapsed>=TimeSpan.FromMilliseconds(1950) &&
+            Regression.Check(sent==1 && notifications==1 && notifiedAt>=TimeSpan.FromMilliseconds(1950) &&
                 text.Contains("出口") && text.Contains("绿色标志"),"Translation appeared too early or was incomplete.");
         }
         using(var closed=new ScreenshotResultWindow(selection))
@@ -103,15 +110,15 @@ static class ScreenshotWindowTests
                 using var watch=token.Register(()=>canceled=true);
                 await Task.Delay(Timeout.Infinite,token);
                 throw new InvalidOperationException("Expected cancellation.");
-            });
+            },Started);
             await started.Task;
             Key(closed,Keys.Escape);
             await presentation;
-            Regression.Check(canceled,"Closing the result window did not cancel the in-flight request.");
+            Regression.Check(canceled && notifications==2,"Closing must cancel without a second notification.");
         }
         using var failed=new ScreenshotResultWindow(selection);
-        await failed.PresentAsync(Task.FromException<SavedScreenshot>(new IOException("write failed")),Read);
-        Regression.Check(sent==1 && File.Exists(saved.Path),"Save failure triggered an upload or removed an earlier file.");
+        await failed.PresentAsync(Task.FromException<SavedScreenshot>(new IOException("write failed")),Read,Started);
+        Regression.Check(sent==1 && notifications==2 && File.Exists(saved.Path),"Save failure triggered recognition or its start notification.");
     }
 
     static void Mouse(RegionSelector picker,string method,int x,int y) =>

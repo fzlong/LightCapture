@@ -24,7 +24,7 @@ sealed class ScreenshotResultWindow : Form
         dismiss.Click+=(_,_)=>Close();
     }
 
-    public async Task PresentAsync(Task<SavedScreenshot> saving,Func<byte[],CancellationToken,Task<ScreenshotReading>> analyze)
+    public async Task PresentAsync(Task<SavedScreenshot> saving,Func<byte[],CancellationToken,Task<ScreenshotReading>> analyze,Action notifyStarted)
     {
         using var lifetime=new CancellationTokenSource();
         active=lifetime;
@@ -38,7 +38,8 @@ sealed class ScreenshotResultWindow : Form
             await delay;
             lifetime.Token.ThrowIfCancellationRequested();
             waiting=false; dismiss.Text="关闭 (Esc)";
-            result.Text="正在翻译和识别选区…";
+            result.Text="已开始识图，正在翻译选区…";
+            notifyStarted();
             var reading=await analyze(saved.Png,lifetime.Token);
             lifetime.Token.ThrowIfCancellationRequested();
             result.Text=$"中文译文\r\n{reading.Translation}\r\n\r\n画面说明\r\n{reading.Description}";
