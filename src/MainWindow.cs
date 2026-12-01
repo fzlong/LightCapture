@@ -234,7 +234,7 @@ sealed class MainWindow : Form
         catch(Exception ex) { Notify(ex.Message); }
         finally { gifBusy=false; if(!IsDisposed) RefreshState(); }
     }
-    async Task<(Bitmap Image,Rectangle Area)?> SelectScreenshotAsync(CancellationToken token)
+    async Task<(Bitmap Image,Rectangle Area,bool Recognize)?> SelectScreenshotAsync(CancellationToken token)
     {
         var desktop=SystemInformation.VirtualScreen;
         var monitors=Screen.AllScreens.Select(screen=>screen.Bounds).ToArray();
@@ -246,7 +246,7 @@ sealed class MainWindow : Form
         {
             var area=await picker.SelectAsync();
             if(area==null || token.IsCancellationRequested) return null;
-            return (DesktopScreenshot.Crop(frozen,desktop,area.Value),area.Value);
+            return (DesktopScreenshot.Crop(frozen,desktop,area.Value),area.Value,picker.RecognizeOnRelease);
         }
         finally {selector=null;}
     }
@@ -276,10 +276,13 @@ sealed class MainWindow : Form
             string? previewError=null;
             try
             {
-                var window=new ScreenshotResultWindow(picked.Value.Area);
-                screenshotResult=window;
-                window.FormClosed+=(_,_)=>{if(screenshotResult==window) screenshotResult=null;};
-                _=window.PresentAsync(saving,GeminiVision.AnalyzeAsync);
+                if(picked.Value.Recognize)
+                {
+                    var window=new ScreenshotResultWindow(picked.Value.Area);
+                    screenshotResult=window;
+                    window.FormClosed+=(_,_)=>{if(screenshotResult==window) screenshotResult=null;};
+                    _=window.PresentAsync(saving,GeminiVision.AnalyzeAsync);
+                }
             }
             catch(Exception ex) {previewError=ex.Message;}
             var saved=await saving;

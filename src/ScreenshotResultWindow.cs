@@ -3,10 +3,9 @@ namespace LightCapture;
 sealed class ScreenshotResultWindow : Form
 {
     readonly Label status=new() {Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,UseMnemonic=false,Text="正在保存截图到桌面…"};
-    readonly TextBox result=new() {Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Text="2 秒后通过 Google 翻译并识图。按 Enter 可跳过。"};
-    readonly Button dismiss=new() {Text="跳过识图 (Enter)",AutoSize=true,Anchor=AnchorStyles.Right};
+    readonly TextBox result=new() {Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Text="截图保存后开始识图。"};
+    readonly Button dismiss=new() {Text="关闭 (Esc)",AutoSize=true,Anchor=AnchorStyles.Right};
     CancellationTokenSource? active;
-    bool waiting=true;
 
     public ScreenshotResultWindow(Rectangle selection)
     {
@@ -31,14 +30,9 @@ sealed class ScreenshotResultWindow : Form
         try
         {
             Show(); Activate(); dismiss.Focus();
-            var delay=Task.Delay(TimeSpan.FromSeconds(2),lifetime.Token);
             var saved=await saving;
             lifetime.Token.ThrowIfCancellationRequested();
             var filename=Path.GetFileName(saved.Path);
-            status.Text="已保存到桌面 · "+filename;
-            await delay;
-            lifetime.Token.ThrowIfCancellationRequested();
-            waiting=false; dismiss.Text="关闭 (Esc)";
             status.BackColor=SystemColors.Highlight; status.ForeColor=SystemColors.HighlightText;
             status.Text="已触发 AI 识图";
             result.Text="正在准备选区图像…";
@@ -61,7 +55,6 @@ sealed class ScreenshotResultWindow : Form
         {
             if(!IsDisposed)
             {
-                waiting=false; dismiss.Text="关闭 (Esc)";
                 status.ResetBackColor(); status.ResetForeColor();
                 status.Text=saving.IsCompletedSuccessfully?"AI 识图失败 · 截图已保存":"截图保存失败";
                 result.Text=ex.Message;
@@ -72,7 +65,7 @@ sealed class ScreenshotResultWindow : Form
 
     protected override bool ProcessCmdKey(ref Message msg,Keys keyData)
     {
-        if(keyData==Keys.Escape || (waiting && keyData==Keys.Enter)) {Close();return true;}
+        if(keyData==Keys.Escape) {Close();return true;}
         return base.ProcessCmdKey(ref msg,keyData);
     }
     protected override void OnFormClosing(FormClosingEventArgs e) {active?.Cancel();base.OnFormClosing(e);}
