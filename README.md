@@ -2,9 +2,9 @@
 
 # LightCapture · 轻录
 
-轻录是一款面向 Windows / NVIDIA 的轻量托盘录屏工具，提供录屏、内存即时回放、框选 GIF 和 FPS 浮窗。当前版本为 **v0.3.3**。
+轻录是一款面向 Windows / NVIDIA 的托盘工具，提供录屏、内存即时回放、框选 GIF、截图翻译和 FPS 浮窗。当前版本为 **v0.4.0**。
 
-录制和即时回放基于 **OBS/libobs**，持续捕获选定的整块显示器。游戏和切回桌面的过程进入同一份回放；保存片段不会清空缓存。不需要启动 OBS 的完整界面，不需要账号或云端服务。
+录制和即时回放基于 **OBS/libobs**，在本机持续捕获选定的整块显示器。游戏画面和切回桌面的过程进入同一份回放，保存片段后继续积累最近的画面。
 
 ## 功能
 
@@ -14,6 +14,7 @@
 - 独立捕获后台进程、输出健康检查、捕获方式切换及失败重试。后台重启后回放从新画面重新累计，无法补回丢失的内容。
 - 区域 GIF：默认 gifski 保色编码，FFmpeg 流式传帧，无需导出 PNG 序列或整段 SSIM 重试。可设置帧率、最长边、最长时长及质量；缺少 gifski 时使用 256 色 FFmpeg 兼容编码。
 - PresentMon 提交帧率浮窗；托盘、快捷键、最小化启动、可选开机启动。
+- 框选截图松手即存桌面。等两秒可自动翻译和识图，按 Enter 可跳过。
 - 开机启动开关立即生效，无需停止录制；新版启动时更新已有的旧版启动路径，已关闭的启动项保持关闭。
 
 ## 默认快捷键
@@ -21,15 +22,24 @@
 | 功能 | 快捷键 |
 | --- | --- |
 | 呼出 / 隐藏菜单 | Alt+Z |
-| 开始 / 停止普通录制 | Alt+4 |
+| 开始 / 停止普通录制 | Alt+5 |
 | 开启 / 关闭即时回放 | Alt+Shift+F10 |
 | 保存最近回放 | Alt+3 |
 | FPS 浮窗 | Alt+R |
 | 框选 GIF / 停止并保存 | Alt+2 |
+| 框选截图到桌面 / 翻译识图 | Alt+4 |
 
 设置中可修改快捷键。与 NVIDIA Overlay 等软件冲突时，请调整其中一方的按键。关闭窗口会收进托盘；真正退出请使用托盘菜单。
 
-v0.3.2 移除了屏幕快照菜单和快捷键。旧配置首次加载时迁移录制、回放保存和 GIF 按键，保留原有菜单、回放开关、FPS 及录制参数；新格式的自定义按键不会在后续启动时被重置。数字快捷键对应键盘上方数字行，数字小键盘请用 `NumPad2` 等名称另行设置。
+从 v0.3.2 / v0.3.3 升级时，默认录像键从 Alt+4 移到 Alt+5。已有的自定义按键优先。如果新快捷键被自定义动作占用，轻录会为新增或迁移的动作分配空闲的 Alt+Shift+数字，可在设置中查看。数字键默认对应键盘上方数字行，小键盘可用 `NumPad2` 等名称设置。
+
+## 截图翻译
+
+按 **Alt+4** 冻结当前屏幕，拖动框选，松手即将原尺寸 PNG 保存到 Windows 桌面。桌面重定向到 OneDrive 等位置时也会跟随。框选过程中按 Esc 或右键可取消。
+
+松手后有 **2 秒** 可以按 **Enter** 或点击「跳过识图」。跳过后 PNG 已保存在桌面。倒计时结束且文件保存成功后，轻录只将选区图像发送给 Google，结果窗口会显示可复制的简体中文译文和一两句画面说明。关闭结果窗口可取消正在等待的识图请求。
+
+识图固定使用 **Gemini 4 Hydrogen**（`gemini-4-hydrogen`），思考等级为 **LOW**。连接通过本机 HTTP 代理 `127.0.0.1:10808`。API 密钥从 Windows 环境变量 `GEMINI_API_KEY` 或 `GOOGLE_API_KEY` 读取。代理离线、密钥缺失或额度用尽时，结果窗口显示原因，已保存的截图仍可使用。[Google 模型文档](https://ai.google.dev/gemini-api/docs/models/gemini-4-hydrogen)
 
 ## 画质与体积
 
@@ -73,12 +83,13 @@ cd LightCapture
 
 ## 验证
 
-以下命令运行 FPS 管道与解析回归，不需要实际游戏：
+以下命令验证构建、FPS 管道、快捷键迁移、截图保存和识图请求。截图测试默认使用生成的图像和模拟接口。
 
 ```powershell
 dotnet build src/LightCapture.csproj -c Release
 dotnet run --project tests/FpsRegression.csproj -c Release
 dotnet run --project hotkey-tests/HotkeyRegression.csproj -c Release
+dotnet run --project screenshot-tests/ScreenshotRegression.csproj -c Release -- --ui
 ```
 
 其他测试：
@@ -86,9 +97,10 @@ dotnet run --project hotkey-tests/HotkeyRegression.csproj -c Release
 - `startup-tests/StartupRegression.csproj`：实际隐藏设置窗体和当前用户启动项；会短暂修改轻录启动项并在 finally 恢复。请在本机知情运行，不要与正在修改启动设置的轻录同时运行。
 - `gif-tests/GifRegression.csproj`：区域几何、参数迁移、真实 GIF 导出、静态色块、画幅比例与动画时长。将下载后的 `tools` 目录加入 PATH 可测试 gifski 路径；不提供 gifski 则测试 FFmpeg 兼容路径。
 - `capture-tests/CaptureRegression.csproj`：旧 FFmpeg 捕获后端的恢复回归；当前主录制后端是 libobs。
+- 截图测试的 `--ui` 在独立 Windows 桌面测试拖选和取消。`--capture` 在内存中测试本机显示器快照。`--live` 通过本机 10808 代理向 Google 发送测试程序绘制的英文 EXIT 标牌。
 - 构建后运行 `app\LightCapture.exe --obs-self-test C:\Temp\LightCaptureTest` 验证真实显示器、NVENC、回放、缓存淘汰和后台恢复；`--obs-self-test-wgc` 验证 WGC。会录制当前屏幕并写入指定目录，不会自动操作前台游戏。
 
-原生捕获和 GIF 测试需要相应的桌面、GPU、FFmpeg 环境；CI 仅验证构建与 FPS 软件回归。Windows 注册表读回通过不等同于已经做过重启登录测试。
+原生捕获和 GIF 测试需要相应的桌面、GPU 和 FFmpeg 环境。CI 验证应用构建、FPS、快捷键、离线截图回归，并构建 GIF 测试程序。
 
 ## 源码结构
 
@@ -98,6 +110,7 @@ dotnet run --project hotkey-tests/HotkeyRegression.csproj -c Release
 | `src/ObsCaptureEngine.cs` | 捕获后台控制、状态监测与恢复 |
 | `src/ObsWorker.cs`、`src/ObsNative.cs` | libobs 原生接口、捕获和输出 |
 | `src/GifRecorder.cs`、`src/RegionSelector.cs` | 区域 GIF |
+| `src/DesktopScreenshot.cs`、`src/ScreenshotResultWindow.cs`、`src/GeminiVision.cs` | 选区 PNG、识图倒计时和 Gemini 接口 |
 | `src/FpsMonitor.cs` | PresentMon 采集、解析和 FPS 浮窗 |
 | `Build-OBS.ps1` | 构建并打包所需 OBS 模块 |
 

@@ -12,19 +12,21 @@ sealed class MainWindow : Form
     readonly NotifyIcon tray;
     readonly System.Windows.Forms.Timer timer=new() { Interval=1000 };
     readonly Label status=new() { AutoSize=false,Dock=DockStyle.Fill,Text="就绪",ForeColor=Color.DimGray,Padding=new Padding(8) };
-    readonly Button record=new(),replay=new(),saveReplay=new(),fpsButton=new(),menuButton=new(),gifButton=new();
+    readonly Button[] actionButtons;
     readonly List<TextBox> keyBoxes=new();
     readonly List<string> conflicts=new();
     readonly bool background;
-    bool exiting,busy,ticking,fpsStarting,gifBusy,updatingStartup;
+    bool exiting,busy,ticking,fpsStarting,gifBusy,updatingStartup,savingScreenshot;
     RegionSelector? selector;
+    CancellationTokenSource? screenshotSelection;
+    ScreenshotResultWindow? screenshotResult;
     Task? captureMaintenance;
     int fpsRequest;
     TextBox folder=null!;
     NumericUpDown fpsInput=null!,secondsInput=null!,cacheInput=null!,displayInput=null!,qualityInput=null!,gifFps=null!,gifSize=null!,gifSeconds=null!,gifQuality=null!,gifLossyQuality=null!;
     ComboBox captureMethod=null!;
     CheckBox systemAudio=null!,minimized=null!,autoStart=null!,replayOnStart=null!;
-    readonly string[] names=["呼出 / 收起菜单","录制开始 / 停止","即时回放开关","保存最近回放","FPS 显示开关","框选 GIF / 停止保存"];
+    readonly string[] names=["呼出 / 收起菜单","录制开始 / 停止","即时回放开关","保存最近回放","FPS 显示开关","框选 GIF / 停止保存","框选截图 / 翻译识图"];
     public MainWindow(bool background)
     {
         this.background=background;
@@ -36,31 +38,32 @@ sealed class MainWindow : Form
         var home=new TabPage("录制菜单") { Padding=new Padding(18) };
         var prefs=new TabPage("设置与快捷键") { Padding=new Padding(16),AutoScroll=true };
         tabs.TabPages.AddRange([home,prefs]); Controls.Add(tabs);
-        var grid=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=10 };
+        actionButtons=names.Select(_=>new Button()).ToArray();
+        var grid=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=actionButtons.Length+4 };
         grid.ColumnStyles.Add(new(SizeType.Percent,100));
         grid.RowStyles.Add(new(SizeType.Absolute,68));
-        for(int i=1;i<=6;i++) grid.RowStyles.Add(new(SizeType.Absolute,60));
+        foreach(var _ in actionButtons) grid.RowStyles.Add(new(SizeType.Absolute,54));
         grid.RowStyles.Add(new(SizeType.Absolute,48)); grid.RowStyles.Add(new(SizeType.Percent,100)); grid.RowStyles.Add(new(SizeType.Absolute,45));
         grid.Controls.Add(new Label { Text="LightCapture  /  轻录\nOBS 内核 · 游戏 / 桌面连续回放",AutoSize=false,Dock=DockStyle.Fill,Font=new(Font.FontFamily,13,FontStyle.Bold) },0,0);
-        Button[] buttons=[menuButton,record,replay,saveReplay,fpsButton,gifButton];
-        for(int i=0;i<buttons.Length;i++)
+        for(int i=0;i<actionButtons.Length;i++)
         {
-            int id=i; var b=buttons[i]; b.Dock=DockStyle.Fill; b.Margin=new Padding(0,4,0,4); b.TextAlign=ContentAlignment.MiddleLeft;
+            int id=i; var b=actionButtons[i]; b.Dock=DockStyle.Fill; b.Margin=new Padding(0,4,0,4); b.TextAlign=ContentAlignment.MiddleLeft;
             b.FlatStyle=FlatStyle.System; b.Click+=async(_,_)=>await Act(id); grid.Controls.Add(b,0,i+1);
         }
         var open=new Button { Text="打开保存文件夹",Dock=DockStyle.Fill }; open.Click+=(_,_)=> { Directory.CreateDirectory(settings.SaveFolder); Process.Start(new ProcessStartInfo(settings.SaveFolder) { UseShellExecute=true }); };
-        grid.Controls.Add(open,0,7); grid.Controls.Add(status,0,8);
-        var hide=new Button { Text="收进托盘 · Alt+Z 再次打开",Dock=DockStyle.Fill }; hide.Click+=(_,_)=>Hide(); grid.Controls.Add(hide,0,9); home.Controls.Add(grid);
+        grid.Controls.Add(open,0,actionButtons.Length+1); grid.Controls.Add(status,0,actionButtons.Length+2);
+        var hide=new Button { Text="收进托盘 · Alt+Z 再次打开",Dock=DockStyle.Fill }; hide.Click+=(_,_)=>Hide(); grid.Controls.Add(hide,0,actionButtons.Length+3); home.Controls.Add(grid);
         BuildSettings(prefs);
         var context=new ContextMenuStrip();
         context.Items.Add("打开菜单",null,(_,_)=>ShowMenu());
         context.Items.Add("录制开始 / 停止",null,async(_,_)=>await Act(1));
         context.Items.Add("保存即时回放",null,async(_,_)=>await Act(3));
         context.Items.Add("框选 GIF / 停止保存",null,async(_,_)=>await Act(5));
+        context.Items.Add("框选截图到桌面 / 翻译识图",null,async(_,_)=>await Act(6));
         context.Items.Add(new ToolStripSeparator()); context.Items.Add("退出",null,async(_,_)=>await Exit());
         tray=new NotifyIcon { Icon=appIcon,Text="LightCapture · 轻录",Visible=true,ContextMenuStrip=context };
         tray.DoubleClick+=(_,_)=>ShowMenu();
-        FormClosing+=(_,e)=> { if(!exiting && e.CloseReason==CloseReason.UserClosing) { e.Cancel=true; Hide(); } };
+        FormClosing+=(_,e)=> { if((!exiting || busy) && e.CloseReason==CloseReason.UserClosing) { e.Cancel=true; Hide(); } };
         timer.Tick+=(_,_)=>
         {
             if(ticking) return; ticking=true;
@@ -164,7 +167,7 @@ sealed class MainWindow : Form
     void RegisterKeys()
     {
         conflicts.Clear();
-        for(int id=1;id<=7;id++) Native.UnregisterHotKey(Handle,id);
+        for(int id=1;id<=names.Length;id++) Native.UnregisterHotKey(Handle,id);
         for(int i=0;i<names.Length;i++)
         {
             try { var key=Native.Parse(settings.Hotkeys[i]); if(!Native.RegisterHotKey(Handle,i+1,key.Mods,key.Key)) conflicts.Add(settings.Hotkeys[i]); }
@@ -181,9 +184,11 @@ sealed class MainWindow : Form
     void ShowMenu() { Show(); WindowState=FormWindowState.Normal; Activate(); }
     public async Task Act(int id)
     {
+        if(exiting) return;
         if(id==0) { if(Visible) Hide(); else ShowMenu(); return; }
         if(id==4) { await ToggleFps(); return; }
         if(id==5) { await ToggleGif(); return; }
+        if(id==6) { await TakeScreenshot(); return; }
         if(busy) {Notify("正在处理录制或保存请求，请稍候。");return;} busy=true;
         try
         {
@@ -201,6 +206,7 @@ sealed class MainWindow : Form
     }
     async Task ToggleGif()
     {
+        if(screenshotSelection!=null) return;
         if(selector!=null) { selector.Cancel(); return; }
         if(gifBusy) { Notify("GIF 正在启动或压缩，请稍候。"); return; }
         gifBusy=true;
@@ -228,6 +234,62 @@ sealed class MainWindow : Form
         catch(Exception ex) { Notify(ex.Message); }
         finally { gifBusy=false; if(!IsDisposed) RefreshState(); }
     }
+    async Task<(Bitmap Image,Rectangle Area)?> SelectScreenshotAsync(CancellationToken token)
+    {
+        var desktop=SystemInformation.VirtualScreen;
+        var monitors=Screen.AllScreens.Select(screen=>screen.Bounds).ToArray();
+        using var frozen=await Task.Run(()=>DesktopScreenshot.FreezeAsync(desktop,monitors,token),token);
+        token.ThrowIfCancellationRequested();
+        using var picker=new RegionSelector(frozen,desktop);
+        selector=picker;
+        try
+        {
+            var area=await picker.SelectAsync();
+            if(area==null || token.IsCancellationRequested) return null;
+            return (DesktopScreenshot.Crop(frozen,desktop,area.Value),area.Value);
+        }
+        finally {selector=null;}
+    }
+    async Task TakeScreenshot()
+    {
+        if(screenshotSelection!=null)
+        {
+            screenshotSelection.Cancel();
+            if(selector?.ForScreenshot==true) selector.Cancel();
+            return;
+        }
+        if(selector!=null || savingScreenshot) return;
+        screenshotResult?.Close();
+        bool wasVisible=Visible;
+        if(wasVisible) Hide();
+        using var selection=new CancellationTokenSource();
+        screenshotSelection=selection;
+        try
+        {
+            var picked=await SelectScreenshotAsync(selection.Token);
+            if(picked==null) {if(wasVisible && !exiting) ShowMenu();return;}
+            screenshotSelection=null;
+            using var crop=picked.Value.Image;
+            savingScreenshot=true;
+            var takenAt=DateTime.Now;
+            var saving=Task.Run(()=>DesktopScreenshot.Save(crop,DesktopScreenshot.DesktopFolder,takenAt));
+            string? previewError=null;
+            try
+            {
+                var window=new ScreenshotResultWindow(picked.Value.Area);
+                screenshotResult=window;
+                window.FormClosed+=(_,_)=>{if(screenshotResult==window) screenshotResult=null;};
+                _=window.PresentAsync(saving,GeminiVision.AnalyzeAsync);
+            }
+            catch(Exception ex) {previewError=ex.Message;}
+            var saved=await saving;
+            status.Text="截图已保存到桌面 · "+Path.GetFileName(saved.Path);
+            if(previewError!=null) Notify("截图已保存到桌面，识图窗口打开失败："+previewError);
+        }
+        catch(OperationCanceledException) when(selection.IsCancellationRequested) {if(wasVisible && !exiting) ShowMenu();}
+        catch(Exception ex) {Notify("截图失败："+ex.Message);}
+        finally {screenshotSelection=null;savingScreenshot=false;}
+    }
     async Task ToggleFps()
     {
         int request=++fpsRequest;
@@ -253,9 +315,8 @@ sealed class MainWindow : Form
     void RefreshState()
     {
         string gifText=gif.Exporting?"GIF · 正在压缩保存":gif.Recording?$"● GIF 录制中 {gif.Elapsed:mm\\:ss} · 点击停止":"GIF · 框选区域录制";
-        string[] info=["呼出 / 收起菜单",engine.Recording?engine.Recovering?"录制 · 捕获恢复中":"● 正在录制 · 点击停止":"录制 · 开始",engine.Replay?engine.Recovering?"即时回放 · 捕获恢复中":$"即时回放 · 已开启  {engine.CacheSeconds:0}s / {engine.CacheBytes/1048576.0:0} MB":"即时回放 · 已关闭","保存最近 "+settings.ReplaySeconds+" 秒回放",fpsStarting?"FPS 显示 · 启动中（再次点击取消）":overlay.Visible?"FPS 显示 · 已开启":"FPS 显示 · 已关闭",gifText];
-        Button[] buttons=[menuButton,record,replay,saveReplay,fpsButton,gifButton];
-        for(int i=0;i<names.Length;i++) buttons[i].Text=$"  {info[i]}\n  {settings.Hotkeys.ElementAtOrDefault(i)}";
+        string[] info=["呼出 / 收起菜单",engine.Recording?engine.Recovering?"录制 · 捕获恢复中":"● 正在录制 · 点击停止":"录制 · 开始",engine.Replay?engine.Recovering?"即时回放 · 捕获恢复中":$"即时回放 · 已开启  {engine.CacheSeconds:0}s / {engine.CacheBytes/1048576.0:0} MB":"即时回放 · 已关闭","保存最近 "+settings.ReplaySeconds+" 秒回放",fpsStarting?"FPS 显示 · 启动中（再次点击取消）":overlay.Visible?"FPS 显示 · 已开启":"FPS 显示 · 已关闭",gifText,"截图 · 保存到桌面并翻译识图"];
+        for(int i=0;i<names.Length;i++) actionButtons[i].Text=$"  {info[i]}\n  {settings.Hotkeys.ElementAtOrDefault(i)}";
         tray.Text=engine.Recovering?"LightCapture · 正在恢复捕获":gif.Recording?$"LightCapture · GIF 录制中，{settings.Hotkeys[5]} 停止":gif.Exporting?"LightCapture · GIF 压缩中":engine.Recording?"LightCapture · 正在录制":engine.Replay?"LightCapture · 内存回放中":"LightCapture · 就绪";
     }
     void Notify(string message)
@@ -268,9 +329,11 @@ sealed class MainWindow : Form
     }
     async Task Exit()
     {
-        if(busy || gifBusy) { Notify("正在处理或保存文件，请稍后退出。"); return; }
-        busy=true;
+        if(exiting) return;
+        if(busy || gifBusy || savingScreenshot) { Notify("正在处理或保存文件，请稍后退出。"); return; }
+        busy=true; exiting=true;
         fpsRequest++; fpsStarting=false; fps.Dispose();
+        screenshotSelection?.Cancel(); screenshotResult?.Close();
         selector?.Cancel();
         try { timer.Stop(); await Task.WhenAll(engine.Shutdown(),gif.StopAndExport()); }
         catch(Exception ex) { MessageBox.Show("退出前保存失败，原始文件已保留，请查看日志。\n"+ex.Message,"LightCapture"); }
@@ -278,7 +341,7 @@ sealed class MainWindow : Form
         {
             fps.Dispose(); overlay.Dispose(); tray.Visible=false; tray.Dispose(); appIcon.Dispose();
             for(int i=1;i<=names.Length;i++) Native.UnregisterHotKey(Handle,i);
-            exiting=true; Close();
+            busy=false; Close();
         }
     }
 }

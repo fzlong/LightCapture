@@ -21,8 +21,8 @@ sealed class Settings
     public int GifQuality { get; set; } = 85;
     public int GifLossyQuality { get; set; } = 70; // Zero lets gifski follow GifQuality.
     public int QualityDefaultsVersion { get; set; } = 1;
-    public int HotkeySchemaVersion { get; set; } = 1;
-    public string[] Hotkeys { get; set; } = ["Alt+Z","Alt+4","Alt+Shift+F10","Alt+3","Alt+R","Alt+2"];
+    public int HotkeySchemaVersion { get; set; } = 2;
+    public string[] Hotkeys { get; set; } = ["Alt+Z","Alt+5","Alt+Shift+F10","Alt+3","Alt+R","Alt+2","Alt+4"];
     public static readonly string DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LightCapture");
     public static Settings Load()
     {
@@ -52,15 +52,35 @@ sealed class Settings
     internal static Settings Upgrade(Settings value)
     {
         var defaults=new Settings();
-        if(value.HotkeySchemaVersion<1)
+        string Key(int index,string fallback)=>value.Hotkeys?.ElementAtOrDefault(index) is {Length:>0} saved?saved:fallback;
+        if(value.HotkeySchemaVersion<2)
         {
-            // Legacy layout had seven slots including a screenshot between replay save and FPS.
-            // Apply the requested recording/replay/GIF keys once, retaining custom menu/FPS keys.
-            string Key(int index,string fallback)=>value.Hotkeys?.ElementAtOrDefault(index) is {Length:>0} saved?saved:fallback;
-            value.Hotkeys=[Key(0,defaults.Hotkeys[0]),"Alt+4",Key(2,defaults.Hotkeys[2]),"Alt+3",Key(5,defaults.Hotkeys[4]),"Alt+2"];
-            value.HotkeySchemaVersion=1;
+            // v0 had a snapshot before FPS. v1 removed that slot. Append the new action after GIF.
+            string[] existing=value.HotkeySchemaVersion<1
+                ? [Key(0,defaults.Hotkeys[0]),"Alt+4",Key(2,defaults.Hotkeys[2]),"Alt+3",Key(5,defaults.Hotkeys[4]),"Alt+2"]
+                : [Key(0,defaults.Hotkeys[0]),Key(1,"Alt+4"),Key(2,defaults.Hotkeys[2]),Key(3,"Alt+3"),Key(4,defaults.Hotkeys[4]),Key(5,"Alt+2")];
+            var used=new HashSet<(uint Mods,uint Key)>();
+            bool moveRecording=false;
+            for(int i=0;i<existing.Length;i++)
+            {
+                try
+                {
+                    var binding=Native.Parse(existing[i]);
+                    if(i==1 && binding==Native.Parse("Alt+4")) moveRecording=true;
+                    else used.Add(binding);
+                }
+                catch(ArgumentException) { } // The settings UI reports existing malformed bindings.
+            }
+            string Available(string preferred)
+            {
+                if(used.Add(Native.Parse(preferred))) return preferred;
+                return Enumerable.Range(1,9).Select(n=>"Alt+Shift+"+n).First(key=>used.Add(Native.Parse(key)));
+            }
+            if(moveRecording) existing[1]=Available(defaults.Hotkeys[1]);
+            value.Hotkeys=[..existing,Available(defaults.Hotkeys[6])];
+            value.HotkeySchemaVersion=2;
         }
-        else value.Hotkeys=Enumerable.Range(0,defaults.Hotkeys.Length).Select(i=>value.Hotkeys?.ElementAtOrDefault(i) is {Length:>0} saved?saved:defaults.Hotkeys[i]).ToArray();
+        else value.Hotkeys=defaults.Hotkeys.Select((key,i)=>Key(i,key)).ToArray();
         value.GifFps=Math.Clamp(value.GifFps,8,30); value.GifMaxSide=Math.Clamp(value.GifMaxSide,320,1920); value.GifMaxSeconds=Math.Clamp(value.GifMaxSeconds,10,300);
         value.GifQuality=Math.Clamp(value.GifQuality,50,100);
         value.GifLossyQuality=Math.Clamp(value.GifLossyQuality,0,100);

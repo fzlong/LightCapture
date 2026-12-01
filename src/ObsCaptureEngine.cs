@@ -155,11 +155,6 @@ sealed class ObsCaptureEngine
         try {await Request(new("method",Method:method));}
         finally {gate.Release();}
     }
-    public async Task Screenshot()
-    {
-        var snapshot=new CaptureEngine(settings); snapshot.Message+=s=>Message?.Invoke(s);
-        await snapshot.Screenshot();
-    }
     public async Task Maintain()
     {
         if(!await gate.WaitAsync(0)) return;

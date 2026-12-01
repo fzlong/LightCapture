@@ -37,7 +37,7 @@ if(args.FirstOrDefault()=="--desktop-probe")
 string dir=Path.Combine(Path.GetFullPath(args.FirstOrDefault()??Path.Combine(AppContext.BaseDirectory,"validation")),"run-"+DateTime.Now.ToString("yyyyMMdd_HHmmss_fff")); Directory.CreateDirectory(dir);
 var old=new Settings { HotkeySchemaVersion=0,Hotkeys=["Ctrl+Z","Alt+F9","Alt+Shift+F10","Alt+F10","Alt+F1","Alt+R"] };
 Settings.Upgrade(old);
-if(old.Hotkeys.Length!=6||old.Hotkeys[0]!="Ctrl+Z"||old.Hotkeys[5]!="Alt+2") throw new Exception("Old hotkey migration failed.");
+if(old.Hotkeys.Length!=7||old.Hotkeys[0]!="Ctrl+Z"||old.Hotkeys[5]!="Alt+2"||old.Hotkeys[6]!="Alt+4") throw new Exception("Old hotkey migration failed.");
 if(RegionSelector.Between(new(100,200),new(-400,-100),new(-1920,-1080,3840,2160))!=new Rectangle(-400,-100,500,300)) throw new Exception("Reverse/multi-monitor region geometry failed.");
 var s=new Settings { GifFps=15,GifMaxSide=640,GifMaxSeconds=60 };
 var options=GifExporter.GifskiArguments("clip.gif",640,360,s);

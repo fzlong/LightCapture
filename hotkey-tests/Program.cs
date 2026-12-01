@@ -9,16 +9,21 @@ Console.WriteLine("PASS: Alt+0..9 use the Windows digit virtual keys.");
 foreach(var keys in new[]{new[]{"Ctrl+Z","Alt+F9","Alt+Shift+F10","Alt+F10","Alt+F1","Ctrl+R"},new[]{"Ctrl+Z","Alt+F9","Alt+Shift+F10","Alt+F10","Alt+F1","Ctrl+R","Alt+F2"}})
 {
     var value=Settings.FromJson(JsonSerializer.Serialize(new {Hotkeys=keys,ReplaySeconds=300,CacheMegabytes=1024,SaveFolder="D:\\Clips"}));
-    Check(value.Hotkeys.SequenceEqual(new[]{"Ctrl+Z","Alt+4","Alt+Shift+F10","Alt+3","Ctrl+R","Alt+2"}),"Legacy action indices were shifted or requested keys were not applied.");
+    Check(value.Hotkeys.SequenceEqual(new[]{"Ctrl+Z","Alt+5","Alt+Shift+F10","Alt+3","Ctrl+R","Alt+2","Alt+4"}),"Legacy action indices were shifted or requested keys were not applied.");
     Check(value.ReplaySeconds==300&&value.CacheMegabytes==1024&&value.SaveFolder=="D:\\Clips","Hotkey migration changed unrelated capture settings.");
     Check(!value.Hotkeys.Contains("Alt+F1"),"Screenshot shortcut was retained.");
 }
 var defaults=Settings.FromJson("{}");
 Check(defaults.Hotkeys.SequenceEqual(new Settings().Hotkeys),"Missing legacy keys migrated with wrong defaults.");
-var customized=new Settings {Hotkeys=["Ctrl+M","Ctrl+K","Ctrl+T","Ctrl+L","Ctrl+R","Ctrl+J"]};
+var fromV1=Settings.FromJson("""{"HotkeySchemaVersion":1,"Hotkeys":["Ctrl+M","Alt+D4","Ctrl+T","Alt+3","Alt+R","Alt+2"]}""");
+Check(fromV1.Hotkeys.SequenceEqual(new[]{"Ctrl+M","Alt+5","Ctrl+T","Alt+3","Alt+R","Alt+2","Alt+4"}),"The previous recording alias was not moved to Alt+5.");
+var conflicts=Settings.FromJson("""{"HotkeySchemaVersion":1,"Hotkeys":["Alt+D5","Ctrl+K","Alt+Shift+1","Alt+D4","Alt+R","Alt+2"]}""");
+Check(conflicts.Hotkeys.Take(6).SequenceEqual(new[]{"Alt+D5","Ctrl+K","Alt+Shift+1","Alt+D4","Alt+R","Alt+2"}),"A previously customized action was overwritten.");
+Check(conflicts.Hotkeys.Select(Native.Parse).Distinct().Count()==7,"Adding the screenshot introduced a duplicate shortcut.");
+var customized=new Settings {Hotkeys=["Ctrl+M","Ctrl+K","Ctrl+T","Ctrl+L","Ctrl+R","Ctrl+J","Ctrl+P"]};
 Check(Settings.FromJson(JsonSerializer.Serialize(customized)).Hotkeys.SequenceEqual(customized.Hotkeys),"New-schema custom shortcuts were reset on restart.");
 Check(Native.Parse("Alt+F2").Key==0x71,"Function keys regressed.");
-Console.WriteLine("PASS: six-/seven-action legacy configuration migrates once, screenshot removed, capture preferences and future custom keys retained.");
+Console.WriteLine("PASS: old hotkeys migrate to Alt+4 screenshot / Alt+5 record, preserving other bindings and avoiding collisions.");
 
 var oldDefaults=Settings.FromJson("""{"Quality":23,"GifMaxSide":960,"GifQuality":80,"ReplaySeconds":300,"CacheMegabytes":1024}""");
 Check(oldDefaults.Quality==20 && oldDefaults.GifMaxSide==1152 && oldDefaults.GifQuality==85,

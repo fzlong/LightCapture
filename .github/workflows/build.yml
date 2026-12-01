@@ -22,5 +22,7 @@ jobs:
         run: dotnet run --project tests/FpsRegression.csproj -c Release
       - name: Hotkey and configuration regression
         run: dotnet run --project hotkey-tests/HotkeyRegression.csproj -c Release
+      - name: Offline screenshot and recognition regression
+        run: dotnet run --project screenshot-tests/ScreenshotRegression.csproj -c Release -- --ui
       - name: Build GIF integration harness
         run: dotnet build gif-tests/GifRegression.csproj -c Release
