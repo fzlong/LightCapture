@@ -65,7 +65,17 @@ static class ScreenshotWindowTests
 
         var selection=new Rectangle(0,0,180,90);
         int sent=0,notifications=0;
-        void Started()=>notifications++;
+        Label WatchNotice(ScreenshotResultWindow window,Action? onNotice=null)
+        {
+            var label=window.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<Label>().Single();
+            label.TextChanged+=(_,_)=>
+            {
+                if(label.Text!="已开始识图") return;
+                Regression.Check(label.Visible && label.BackColor==SystemColors.Highlight,"Start notice must be visible.");
+                notifications++; onNotice?.Invoke();
+            };
+            return label;
+        }
         Task<ScreenshotReading> Read(byte[] png,CancellationToken token)
         {
             Regression.Check(png.SequenceEqual(saved.Png) && !token.IsCancellationRequested,"Wrong screenshot or canceled recognition.");
@@ -75,7 +85,8 @@ static class ScreenshotWindowTests
         using(var skipped=new ScreenshotResultWindow(selection))
         {
             var saving=new TaskCompletionSource<SavedScreenshot>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var presentation=skipped.PresentAsync(saving.Task,Read,Started);
+            WatchNotice(skipped);
+            var presentation=skipped.PresentAsync(saving.Task,Read);
             Key(skipped,Keys.Enter);
             using var image=new Bitmap(saved.Path);
             var afterSkip=DesktopScreenshot.Save(image,Path.GetDirectoryName(saved.Path)!,DateTime.Now);
@@ -87,37 +98,42 @@ static class ScreenshotWindowTests
         {
             var elapsed=Stopwatch.StartNew();
             TimeSpan? notifiedAt=null;
-            var presentation=shown.PresentAsync(Task.FromResult(saved),Read,()=>
+            var label=WatchNotice(shown,()=>
             {
                 Regression.Check(sent==0,"Start notification came after recognition.");
                 notifiedAt=elapsed.Elapsed;
-                Started();
             });
+            var presentation=shown.PresentAsync(Task.FromResult(saved),Read);
             await Task.Delay(100);
             Regression.Check(sent==0 && notifications==0,"Recognition or notification during the skip window.");
             await presentation;
             string text=shown.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<TextBox>().Single().Text;
             Regression.Check(sent==1 && notifications==1 && notifiedAt>=TimeSpan.FromMilliseconds(1950) &&
                 text.Contains("出口") && text.Contains("绿色标志"),"Translation appeared too early or was incomplete.");
+            await Task.Delay(1800);
+            Regression.Check(notifications==1 && label.Text.Contains(Path.GetFileName(saved.Path)) &&
+                label.BackColor!=SystemColors.Highlight,"Start notice must clear and restore the saved filename.");
         }
         using(var closed=new ScreenshotResultWindow(selection))
         {
             var started=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             bool canceled=false;
+            WatchNotice(closed);
             var presentation=closed.PresentAsync(Task.FromResult(saved),async(_,token)=>
             {
                 started.SetResult();
                 using var watch=token.Register(()=>canceled=true);
                 await Task.Delay(Timeout.Infinite,token);
                 throw new InvalidOperationException("Expected cancellation.");
-            },Started);
+            });
             await started.Task;
             Key(closed,Keys.Escape);
             await presentation;
             Regression.Check(canceled && notifications==2,"Closing must cancel without a second notification.");
         }
         using var failed=new ScreenshotResultWindow(selection);
-        await failed.PresentAsync(Task.FromException<SavedScreenshot>(new IOException("write failed")),Read,Started);
+        WatchNotice(failed);
+        await failed.PresentAsync(Task.FromException<SavedScreenshot>(new IOException("write failed")),Read);
         Regression.Check(sent==1 && notifications==2 && File.Exists(saved.Path),"Save failure triggered recognition or its start notification.");
     }
 

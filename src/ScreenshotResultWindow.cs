@@ -5,6 +5,8 @@ sealed class ScreenshotResultWindow : Form
     readonly Label status=new() {Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,UseMnemonic=false,Text="正在保存截图到桌面…"};
     readonly TextBox result=new() {Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Text="2 秒后通过 Google 翻译并识图。按 Enter 可跳过。"};
     readonly Button dismiss=new() {Text="跳过识图 (Enter)",AutoSize=true,Anchor=AnchorStyles.Right};
+    readonly System.Windows.Forms.Timer noticeTimer=new() {Interval=1500};
+    string savedStatus="";
     CancellationTokenSource? active;
     bool waiting=true;
 
@@ -22,9 +24,15 @@ sealed class ScreenshotResultWindow : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute,38));
         layout.Controls.Add(status,0,0); layout.Controls.Add(result,0,1); layout.Controls.Add(dismiss,0,2); Controls.Add(layout);
         dismiss.Click+=(_,_)=>Close();
+        noticeTimer.Tick+=(_,_)=>
+        {
+            noticeTimer.Stop();
+            status.ResetBackColor(); status.ResetForeColor();
+            status.Text=savedStatus;
+        };
     }
 
-    public async Task PresentAsync(Task<SavedScreenshot> saving,Func<byte[],CancellationToken,Task<ScreenshotReading>> analyze,Action notifyStarted)
+    public async Task PresentAsync(Task<SavedScreenshot> saving,Func<byte[],CancellationToken,Task<ScreenshotReading>> analyze)
     {
         using var lifetime=new CancellationTokenSource();
         active=lifetime;
@@ -34,12 +42,15 @@ sealed class ScreenshotResultWindow : Form
             var delay=Task.Delay(TimeSpan.FromSeconds(2),lifetime.Token);
             var saved=await saving;
             lifetime.Token.ThrowIfCancellationRequested();
-            status.Text="已保存到桌面 · "+Path.GetFileName(saved.Path);
+            savedStatus="已保存到桌面 · "+Path.GetFileName(saved.Path);
+            status.Text=savedStatus;
             await delay;
             lifetime.Token.ThrowIfCancellationRequested();
             waiting=false; dismiss.Text="关闭 (Esc)";
-            result.Text="已开始识图，正在翻译选区…";
-            notifyStarted();
+            status.BackColor=SystemColors.Highlight; status.ForeColor=SystemColors.HighlightText;
+            status.Text="已开始识图";
+            noticeTimer.Start();
+            result.Text="正在翻译选区…";
             var reading=await analyze(saved.Png,lifetime.Token);
             lifetime.Token.ThrowIfCancellationRequested();
             result.Text=$"中文译文\r\n{reading.Translation}\r\n\r\n画面说明\r\n{reading.Description}";
@@ -64,5 +75,6 @@ sealed class ScreenshotResultWindow : Form
         return base.ProcessCmdKey(ref msg,keyData);
     }
     protected override void OnFormClosing(FormClosingEventArgs e) {active?.Cancel();base.OnFormClosing(e);}
+    protected override void Dispose(bool disposing) {if(disposing) noticeTimer.Dispose();base.Dispose(disposing);}
     protected override void OnHandleCreated(EventArgs e) {base.OnHandleCreated(e); Native.SetWindowDisplayAffinity(Handle,0x11);}
 }

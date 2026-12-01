@@ -279,7 +279,7 @@ sealed class MainWindow : Form
                 var window=new ScreenshotResultWindow(picked.Value.Area);
                 screenshotResult=window;
                 window.FormClosed+=(_,_)=>{if(screenshotResult==window) screenshotResult=null;};
-                _=window.PresentAsync(saving,GeminiVision.AnalyzeAsync,System.Media.SystemSounds.Asterisk.Play);
+                _=window.PresentAsync(saving,GeminiVision.AnalyzeAsync);
             }
             catch(Exception ex) {previewError=ex.Message;}
             var saved=await saving;
