@@ -2,15 +2,15 @@
 
 # LightCapture · 轻录
 
-轻录是一款面向 Windows / NVIDIA 的托盘工具，提供录屏、内存即时回放、框选 GIF、截图翻译和 FPS 浮窗。当前版本为 **v0.4.3**。
+轻录是一款面向 Windows / NVIDIA 的托盘工具，提供录屏、内存即时回放、框选 GIF、截图翻译和 FPS 浮窗。当前版本为 **v0.5.0**。
 
 录制和即时回放基于 **OBS/libobs**，在本机持续捕获选定的整块显示器。游戏画面和切回桌面的过程进入同一份回放，保存片段后继续积累最近的画面。
 
 ## 功能
 
-- H.264 NVENC 硬件编码，WASAPI 系统声音。
-- OBS 原生内存循环回放，按时间和压缩数据容量淘汰旧画面，保存时才写 MP4。
-- 普通录制与回放共享编码器；普通录像先写 MKV，正常停止后无重编码转 MP4。
+- AV1 NVENC 硬件编码，使用 WASAPI 捕获系统声音并编码为 AAC。
+- OBS 在内存中循环保留已编码的回放，按时间和容量淘汰旧画面。按 Alt+3 将最近片段直接保存为 MP4。
+- 普通录像与回放共用一组编码器。按 Alt+5 录制时，OBS 原生 Hybrid MP4 直接写入 `Recording_*.partial.mp4`。正常停止并校验索引后改名为 `Recording_*.mp4`。
 - 独立捕获后台进程、输出健康检查、捕获方式切换及失败重试。后台重启后回放从新画面重新累计，无法补回丢失的内容。
 - 区域 GIF 支持设置帧率、宽度上限、时长和质量。FFmpeg 将帧直接传给 gifski，缺少 gifski 时使用 FFmpeg 调色板编码。
 - PresentMon 提交帧率浮窗；托盘、快捷键、最小化启动、可选开机启动。
@@ -37,13 +37,19 @@
 
 按 **Alt+4** 冻结当前屏幕，拖动框选，松手即将原尺寸 PNG 保存到 Windows 桌面。桌面重定向到 OneDrive 等位置时也会跟随。框选过程中按 Esc 或右键可取消。
 
-松手后有 **2 秒** 可以按 **Enter** 或点击「跳过识图」。跳过后 PNG 已保存在桌面。倒计时结束且文件保存成功后，结果窗会静默高亮「已开始识图」约 1.5 秒，然后恢复显示截图文件名。轻录只将选区图像发送给 Google，返回后即可复制简体中文译文和画面说明。关闭结果窗口可取消正在等待的识图请求。
+松手后有 **2 秒** 可以按 **Enter** 或点击「跳过识图」，PNG 会保存在桌面。两秒到点且保存成功，结果窗会静默高亮「已触发 AI 识图」。轻录准备好选区并向 Google 发起请求时，状态变为「AI 请求已发起 · 等待 Gemini 返回」，持续显示到收到译文、出错或关闭窗口。结果包含简体中文译文和画面说明，可直接复制。
 
 识图固定使用 **Gemini 4 Hydrogen**（`gemini-4-hydrogen`），思考等级为 **LOW**。连接通过本机 HTTP 代理 `127.0.0.1:10808`。API 密钥从 Windows 环境变量 `GEMINI_API_KEY` 或 `GOOGLE_API_KEY` 读取。代理离线、密钥缺失或额度用尽时，结果窗口显示原因，已保存的截图仍可使用。[Google 模型文档](https://ai.google.dev/gemini-api/docs/models/gemini-4-hydrogen)
 
 ## 画质与体积
 
-普通录像和即时回放使用显示器原生分辨率，共用 H.264 NVENC 编码器。默认画质为 CQP 20，数值越低，运动纹理和文字越清晰，文件通常也越大。回放同时受时长和内存容量限制，高码率画面可能提前用满缓存。
+普通录像和即时回放使用显示器原生分辨率，共用 AV1 NVENC 编码器。默认画质为 CQP 20，数值越低，运动纹理和文字越清晰，文件通常也越大。回放同时受时长和内存容量限制，高码率画面可能提前用满缓存。
+
+普通录像写入期间，OBS 按片段保存数据，停止时直接在原文件中完成 MP4 索引。若进程意外结束，可用 FFmpeg 从留下的 `.partial.mp4` 提取已写入的音视频。末尾未写完的片段可能丢失。[OBS Hybrid MP4 说明](https://obsproject.com/kb/hybrid-mp4)
+
+```powershell
+ffmpeg -fflags +discardcorrupt -i "Recording_示例.partial.mp4" -map 0:v:0 -map 0:a:0 -c copy "恢复的录像.mp4"
+```
 
 GIF 默认宽度上限为 600 像素、15 帧/秒，按选区比例计算高度。1920×1080 会输出 600×338，240×800 会保留原尺寸。可在设置中进一步降低宽度。gifski 的色彩与运动质量默认为 85，压缩质量默认为 60，设为 0 可跟随色彩质量。程序向 gifski 传入 BT.709 全色度画面。
 
@@ -51,7 +57,7 @@ GIF 默认宽度上限为 600 像素、15 帧/秒，按选区比例计算高度�
 
 ## 从源码构建
 
-当前以 **Windows 11 x64 + NVIDIA NVENC** 为测试环境。需要 [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0)、PowerShell 和支持 NVENC 的 NVIDIA 驱动。运行构建后的框架依赖程序需要 .NET 9 Windows Desktop Runtime。
+当前以 Windows 11 x64 为测试环境。普通录像和回放需要支持 **AV1 硬件编码** 的 NVIDIA 显卡和驱动。构建需要 .NET 9 SDK 和 PowerShell，运行需要 .NET 9 Windows Desktop Runtime。[.NET 9 下载](https://dotnet.microsoft.com/download/dotnet/9.0)
 
 ```powershell
 git clone https://github.com/fzlong/LightCapture.git
@@ -63,7 +69,7 @@ cd LightCapture
 
 依赖脚本从官方 GitHub Releases 下载并校验 **OBS Studio 32.2.2 x64**、**PresentMon 2.6.0 x64**、**gifski 1.34.0**。OBS ABI 绑定到 32.2.2，请勿直接替换为其他版本。
 
-另行安装 [Windows FFmpeg](https://ffmpeg.org/download.html)，将 `ffmpeg.exe` 所在目录加入 PATH，或将它放入 `app\tools`。GIF 和普通录像转 MP4 会用到 FFmpeg；录制和内存回放使用随构建打包的 OBS 模块。具体所需功能见 [tools/README.md](tools/README.md)。
+GIF 和屏幕快照使用外部 FFmpeg。可将 `ffmpeg.exe` 所在目录加入 PATH，或将它放入 `app\tools`。普通录像和即时回放使用包内的 OBS 模块。[Windows FFmpeg 下载](https://ffmpeg.org/download.html) · [所需功能](tools/README.md)
 
 已有官方 OBS ZIP 解压目录时可直接指定，仍需准备 `tools\PresentMon.exe`：
 
@@ -87,6 +93,7 @@ cd LightCapture
 
 ```powershell
 dotnet build src/LightCapture.csproj -c Release
+dotnet run --project capture-tests/CaptureRegression.csproj -c Release -- --hybrid-files
 dotnet run --project tests/FpsRegression.csproj -c Release
 dotnet run --project hotkey-tests/HotkeyRegression.csproj -c Release
 dotnet run --project screenshot-tests/ScreenshotRegression.csproj -c Release -- --ui
@@ -100,7 +107,7 @@ dotnet run --project screenshot-tests/ScreenshotRegression.csproj -c Release -- 
 - 截图测试的 `--ui` 在独立 Windows 桌面测试拖选和取消。`--capture` 在内存中测试本机显示器快照。`--live` 通过本机 10808 代理向 Google 发送测试程序绘制的英文 EXIT 标牌。
 - 构建后运行 `app\LightCapture.exe --obs-self-test C:\Temp\LightCaptureTest` 验证真实显示器、NVENC、回放、缓存淘汰和后台恢复；`--obs-self-test-wgc` 验证 WGC。会录制当前屏幕并写入指定目录，不会自动操作前台游戏。
 
-原生捕获和 GIF 测试需要相应的桌面、GPU 和 FFmpeg 环境。CI 验证应用构建、FPS、快捷键、离线截图回归，并构建 GIF 测试程序。
+原生捕获和 GIF 测试需要相应的桌面、GPU 和 FFmpeg 环境。CI 验证应用构建、Hybrid MP4 文件处理、FPS、快捷键、离线截图回归，并构建 GIF 测试程序。
 
 ## 源码结构
 

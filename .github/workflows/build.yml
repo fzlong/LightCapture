@@ -18,6 +18,8 @@ jobs:
           dotnet-version: '9.0.x'
       - name: Build application
         run: dotnet build src/LightCapture.csproj -c Release
+      - name: Hybrid MP4 file regression
+        run: dotnet run --project capture-tests/CaptureRegression.csproj -c Release -- --hybrid-files
       - name: FPS pipe and parser regression
         run: dotnet run --project tests/FpsRegression.csproj -c Release
       - name: Hotkey and configuration regression

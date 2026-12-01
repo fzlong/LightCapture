@@ -44,7 +44,7 @@ sealed class MainWindow : Form
         grid.RowStyles.Add(new(SizeType.Absolute,68));
         foreach(var _ in actionButtons) grid.RowStyles.Add(new(SizeType.Absolute,54));
         grid.RowStyles.Add(new(SizeType.Absolute,48)); grid.RowStyles.Add(new(SizeType.Percent,100)); grid.RowStyles.Add(new(SizeType.Absolute,45));
-        grid.Controls.Add(new Label { Text="LightCapture  /  轻录\nOBS 内核 · 游戏 / 桌面连续回放",AutoSize=false,Dock=DockStyle.Fill,Font=new(Font.FontFamily,13,FontStyle.Bold) },0,0);
+        grid.Controls.Add(new Label { Text="LightCapture  /  轻录\nAV1 NVENC · OBS Hybrid MP4",AutoSize=false,Dock=DockStyle.Fill,Font=new(Font.FontFamily,13,FontStyle.Bold) },0,0);
         for(int i=0;i<actionButtons.Length;i++)
         {
             int id=i; var b=actionButtons[i]; b.Dock=DockStyle.Fill; b.Margin=new Padding(0,4,0,4); b.TextAlign=ContentAlignment.MiddleLeft;

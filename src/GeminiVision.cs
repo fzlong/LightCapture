@@ -18,17 +18,17 @@ static class GeminiVision
         ConnectTimeout=TimeSpan.FromSeconds(15),PooledConnectionLifetime=TimeSpan.FromMinutes(5)
     }) {Timeout=TimeSpan.FromSeconds(60),MaxResponseContentBufferSize=2*1024*1024};
 
-    public static Task<ScreenshotReading> AnalyzeAsync(byte[] croppedPng,CancellationToken token)
+    public static Task<ScreenshotReading> AnalyzeAsync(byte[] croppedPng,CancellationToken token,Action? requestStarted=null)
     {
         string? key=Environment.GetEnvironmentVariable("GEMINI_API_KEY")
             ??Environment.GetEnvironmentVariable("GEMINI_API_KEY",EnvironmentVariableTarget.User)
             ??Environment.GetEnvironmentVariable("GOOGLE_API_KEY")
             ??Environment.GetEnvironmentVariable("GOOGLE_API_KEY",EnvironmentVariableTarget.User);
         if(string.IsNullOrWhiteSpace(key)) throw new InvalidOperationException("请在 Windows 用户环境变量中设置 GEMINI_API_KEY 后重试。");
-        return AnalyzeAsync(Client,key.Trim(),croppedPng,token);
+        return AnalyzeAsync(Client,key.Trim(),croppedPng,token,requestStarted);
     }
 
-    internal static async Task<ScreenshotReading> AnalyzeAsync(HttpClient client,string key,byte[] croppedPng,CancellationToken token)
+    internal static async Task<ScreenshotReading> AnalyzeAsync(HttpClient client,string key,byte[] croppedPng,CancellationToken token,Action? requestStarted=null)
     {
         token.ThrowIfCancellationRequested();
         if(key.Any(c=>c<=' ' || c>'~')) throw new InvalidOperationException("Google API 密钥格式有误，请检查本机环境变量。");
@@ -47,7 +47,10 @@ static class GeminiVision
         });
         try
         {
-            using var response=await client.SendAsync(request,token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            var pending=client.SendAsync(request,token);
+            requestStarted?.Invoke();
+            using var response=await pending.ConfigureAwait(false);
             if(!response.IsSuccessStatusCode)
                 throw new IOException(response.StatusCode switch
                 {

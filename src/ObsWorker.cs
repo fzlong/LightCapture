@@ -15,11 +15,13 @@ sealed class ObsWorker : IDisposable
     readonly Settings settings;
     readonly string root;
     readonly PacketCallback packets;
+    readonly SignalCallback recordingStopped;
+    long recordingStopCode;
     readonly object metricsLock=new();
     readonly Queue<(long Size,long Time,bool Key)> metadata=new();
     IntPtr source,scene,audioSource,videoEncoder,audioEncoder,replay,record;
     bool initialized;
-    string? recordingPath;
+    HybridRecording? recordingFile;
     long cacheBytes,frames,lastPacket=Environment.TickCount64;
     int keyframes;
     int captureMethod;
@@ -27,6 +29,7 @@ sealed class ObsWorker : IDisposable
     public ObsWorker(Settings settings)
     {
         this.settings=settings; packets=OnPacket;
+        recordingStopped=(_,data)=>Volatile.Write(ref recordingStopCode,calldata_get_data(data,"code",out long code,sizeof(long))?code:-1);
         root=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..",".."));
         if(!File.Exists(Path.Combine(root,"bin","64bit","obs.dll"))) throw new FileNotFoundException("缺少 OBS 32.2.2 运行库，请保留轻录文件夹中的 obs-runtime。");
         SetDllDirectory(Path.Combine(root,"bin","64bit"));
@@ -83,7 +86,7 @@ sealed class ObsWorker : IDisposable
         if(result!=0) throw new IOException("OBS D3D11 视频初始化失败："+result);
         var audio=new AudioInfo {Rate=48000,Speakers=2};
         if(!obs_reset_audio(ref audio)) throw new IOException("OBS 音频初始化失败");
-        foreach(string module in new[]{"win-capture","obs-ffmpeg","obs-nvenc","win-wasapi"})
+        foreach(string module in new[]{"win-capture","obs-ffmpeg","obs-nvenc","win-wasapi","obs-outputs"})
         {
             var path=Path.Combine(root,"obs-plugins","64bit",module+".dll");
             if(obs_open_module(out var handle,path,Path.Combine(root,"data","obs-plugins",module))!=0 || !obs_init_module(handle))
@@ -106,8 +109,8 @@ sealed class ObsWorker : IDisposable
             Require(audioSource,"系统声音捕获"); obs_set_output_source(1,audioSource);
         }
         using(var data=new Data(new {rate_control="CQP",cqp=settings.Quality,preset="p3",tune="hq",multipass="disabled",lookahead=false,adaptive_quantization=true,bf=0,keyint_sec=2}))
-            videoEncoder=obs_video_encoder_create("obs_nvenc_h264_tex","Shared NVENC",data.Handle,IntPtr.Zero);
-        Require(videoEncoder,"NVENC 编码器"); obs_encoder_set_video(videoEncoder,obs_get_video());
+            videoEncoder=obs_video_encoder_create("obs_nvenc_av1_tex","Shared AV1 NVENC",data.Handle,IntPtr.Zero);
+        Require(videoEncoder,"AV1 硬件编码器（需要支持 AV1 编码的 NVIDIA 显卡和驱动）"); obs_encoder_set_video(videoEncoder,obs_get_video());
         // Replay output is audiovisual; encode silence too when desktop audio is disabled.
         using(var data=new Data(new {bitrate=192}))
             audioEncoder=obs_audio_encoder_create("ffmpeg_aac","Shared AAC",data.Handle,0,IntPtr.Zero);
@@ -132,9 +135,16 @@ sealed class ObsWorker : IDisposable
         var result=obs_output_create(id,id,data.Handle,IntPtr.Zero); Require(result,id);
         obs_output_set_video_encoder(result,videoEncoder); obs_output_set_audio_encoder(result,audioEncoder,0);
         obs_output_add_packet_callback(result,packets,IntPtr.Zero);
+        if(id=="mp4_output")
+        {
+            Volatile.Write(ref recordingStopCode,long.MinValue);
+            signal_handler_connect(obs_output_get_signal_handler(result),"stop",recordingStopped,IntPtr.Zero);
+        }
         if(!obs_output_start(result))
         {
             string error=Marshal.PtrToStringUTF8(obs_output_get_last_error(result))??"未知错误";
+            if(id=="mp4_output") signal_handler_disconnect(obs_output_get_signal_handler(result),"stop",recordingStopped,IntPtr.Zero);
+            obs_output_remove_packet_callback(result,packets,IntPtr.Zero);
             obs_output_release(result); throw new IOException("OBS 输出启动失败："+error);
         }
         lastPacket=Environment.TickCount64;
@@ -153,28 +163,28 @@ sealed class ObsWorker : IDisposable
     {
         if(enabled && record==IntPtr.Zero)
         {
-            recordingPath=Path.Combine(settings.SaveFolder,$"Recording_{DateTime.Now:yyyyMMdd_HHmmss_fff}.mkv");
-            record=CreateOutput("ffmpeg_muxer",new {path=recordingPath,muxer_settings="flush_packets=1 cluster_time_limit=1000"});
-            for(int i=0;i<80;i++)
+            var file=HybridRecording.Reserve(settings.SaveFolder);
+            try
             {
-                Thread.Sleep(100);
-                if(obs_output_get_total_frames(record)>0 && File.Exists(recordingPath) && new FileInfo(recordingPath).Length>0) return null;
-                if(!obs_output_active(record)) break;
+                record=CreateOutput("mp4_output",new {path=file.PartialPath});
+                for(int i=0;i<80 && obs_output_active(record);i++)
+                {
+                    Thread.Sleep(100);
+                    if(obs_output_get_total_frames(record)>0 && obs_output_active(record))
+                    {recordingFile=file;return null;}
+                }
+                throw new IOException("OBS Hybrid MP4 未收到首帧，请查看捕获日志和磁盘空间。");
             }
-            StopOutput(ref record);
-            throw new IOException("普通录像未成功写入首帧，请查看捕获日志和磁盘空间。");
+            catch {StopOutput(ref record,true);file.DiscardIfEmpty();throw;}
         }
         if(!enabled && record!=IntPtr.Zero)
         {
-            StopOutput(ref record); var input=recordingPath!; recordingPath=null;
-            var file=Path.ChangeExtension(input,"mp4"); var temp=file+".partial.mp4";
-            try
-            {
-                Tools.Run(Tools.Find("ffmpeg.exe"),"-hide_banner","-loglevel","error","-y","-i",input,"-map","0","-c","copy","-movflags","+faststart",temp).GetAwaiter().GetResult();
-                File.Move(temp,file); File.Delete(input); return file;
-            }
-            catch { throw new IOException("录像已保留为 MKV："+input+"；转换 MP4 失败。"); }
-            finally {if(File.Exists(temp)) File.Delete(temp);}
+            var file=recordingFile!; recordingFile=null;
+            bool wasActive=obs_output_active(record);
+            bool stoppedCleanly=StopOutput(ref record,true);
+            if(!wasActive || !stoppedCleanly) throw new IOException("录制已中断，原始 MP4 保留在 "+file.PartialPath);
+            file.Publish();
+            return file.FinalPath;
         }
         return null;
     }
@@ -240,20 +250,28 @@ sealed class ObsWorker : IDisposable
                 SourceWidth:source==IntPtr.Zero?0:obs_source_get_width(source),SourceHeight:source==IntPtr.Zero?0:obs_source_get_height(source),CaptureMethod:captureMethod);
         }
     }
-    void StopOutput(ref IntPtr output)
+    bool StopOutput(ref IntPtr output,bool isRecording=false)
     {
-        if(output==IntPtr.Zero) return;
+        if(output==IntPtr.Zero) return false;
         obs_output_stop(output);
         var watch=Stopwatch.StartNew();
-        while(obs_output_active(output)&&watch.ElapsedMilliseconds<8000) Thread.Sleep(50);
-        if(obs_output_active(output)) obs_output_force_stop(output);
+        while(watch.ElapsedMilliseconds<8000 && (obs_output_active(output) || (isRecording && Volatile.Read(ref recordingStopCode)==long.MinValue))) Thread.Sleep(50);
+        bool forced=obs_output_active(output);
+        if(forced) obs_output_force_stop(output);
+        if(isRecording) signal_handler_disconnect(obs_output_get_signal_handler(output),"stop",recordingStopped,IntPtr.Zero);
         obs_output_remove_packet_callback(output,packets,IntPtr.Zero);
         obs_output_release(output); output=IntPtr.Zero;
+        return !forced && (!isRecording || Volatile.Read(ref recordingStopCode)==0);
     }
     public void Dispose()
     {
         if(!initialized) return;
-        StopOutput(ref record); StopOutput(ref replay);
+        if(record!=IntPtr.Zero)
+        {
+            try {SetRecording(false);}
+            catch(IOException ex) {Console.Error.WriteLine(ex.Message);}
+        }
+        StopOutput(ref replay);
         obs_set_output_source(0,IntPtr.Zero); obs_set_output_source(1,IntPtr.Zero);
         if(scene!=IntPtr.Zero) {obs_source_remove(obs_scene_get_source(scene));obs_scene_release(scene);}
         if(source!=IntPtr.Zero) obs_source_release(source);

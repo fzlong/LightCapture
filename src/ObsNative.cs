@@ -59,6 +59,11 @@ static class ObsNative
     [DllImport(D,CallingConvention=CallingConvention.Cdecl)] [return:MarshalAs(UnmanagedType.I1)] internal static extern bool obs_output_start(IntPtr output);
     [DllImport(D,CallingConvention=CallingConvention.Cdecl)] [return:MarshalAs(UnmanagedType.I1)] internal static extern bool obs_output_active(IntPtr output);
     [DllImport(D,CallingConvention=CallingConvention.Cdecl)] internal static extern void obs_output_stop(IntPtr output);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void SignalCallback(IntPtr param,IntPtr data);
+    [DllImport(D,CallingConvention=CallingConvention.Cdecl)] internal static extern IntPtr obs_output_get_signal_handler(IntPtr output);
+    [DllImport(D,CallingConvention=CallingConvention.Cdecl)] internal static extern void signal_handler_connect(IntPtr handler,[MarshalAs(UnmanagedType.LPUTF8Str)]string signal,SignalCallback callback,IntPtr param);
+    [DllImport(D,CallingConvention=CallingConvention.Cdecl)] internal static extern void signal_handler_disconnect(IntPtr handler,[MarshalAs(UnmanagedType.LPUTF8Str)]string signal,SignalCallback callback,IntPtr param);
+    [DllImport(D,CallingConvention=CallingConvention.Cdecl)] [return:MarshalAs(UnmanagedType.I1)] internal static extern bool calldata_get_data(IntPtr data,[MarshalAs(UnmanagedType.LPUTF8Str)]string name,out long value,nuint size);
     [DllImport(D,CallingConvention=CallingConvention.Cdecl)] internal static extern void obs_output_force_stop(IntPtr output);
     [DllImport(D,CallingConvention=CallingConvention.Cdecl)] internal static extern void obs_output_release(IntPtr output);
     [DllImport(D,CallingConvention=CallingConvention.Cdecl)] internal static extern IntPtr obs_output_get_last_error(IntPtr output);

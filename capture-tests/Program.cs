@@ -1,5 +1,10 @@
 using LightCapture;
 using System.Diagnostics;
+if(args.FirstOrDefault()=="--hybrid-files")
+{
+    HybridFileTests.Run();
+    return;
+}
 if(args.FirstOrDefault()=="--desktop-smoke")
 {
     string folder=Path.GetFullPath(args[1]); Directory.CreateDirectory(folder);

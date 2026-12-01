@@ -100,7 +100,15 @@ static class Regression
                 new {content=new {parts=new object[]{new {thought=true,text="ignored"},new {text=answer}}}}
             }})};
         }));
-        var reading=await GeminiVision.AnalyzeAsync(client,"test-only",saved.Png,CancellationToken.None);
+        int dispatched=0;
+        var reading=await GeminiVision.AnalyzeAsync(client,"test-only",saved.Png,CancellationToken.None,()=>dispatched++);
+        Check(dispatched==1,"A request submitted to the HTTP client must report its start once.");
+        try
+        {
+            await GeminiVision.AnalyzeAsync(client,"bad\r\nkey",saved.Png,CancellationToken.None,()=>dispatched++);
+            throw new Exception("Invalid credentials should fail before dispatch.");
+        }
+        catch(InvalidOperationException) {Check(dispatched==1,"Local preparation failures must not report a dispatched request.");}
         Check(reading.Translation=="出口" && reading.Description.Contains("绿色"),"Could not read the Chinese translation and description.");
         using var limited=new HttpClient(new Handler((_,_)=>Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests))));
         try

@@ -18,11 +18,11 @@ $bin=Join-Path $runtime 'bin\64bit'
 $plugins=Join-Path $runtime 'obs-plugins\64bit'
 $data=Join-Path $runtime 'data\obs-plugins'
 New-Item -ItemType Directory -Force $bin,$plugins,$data,(Join-Path $OutputFolder 'tools') | Out-Null
-# Explicit dependency closure of OBS 32.2.2; no Qt frontend, browser, scenes UI or streaming plugins.
+# Explicit OBS 32.2.2 dependency closure for display capture, audio, encoding, and file outputs.
 $libraries=@('obs.dll','libobs-d3d11.dll','libobs-winrt.dll','avcodec-62.dll','avdevice-62.dll','avfilter-11.dll','avformat-62.dll','avutil-60.dll','swscale-9.dll','swresample-6.dll','libx264-164.dll','libcurl.dll','librist.dll','srt.dll','w32-pthreads.dll','zlib.dll','obs-nvenc-test.exe','obs-ffmpeg-mux.exe')
 foreach($name in $libraries) {Copy-Item -LiteralPath (Join-Path $ObsRoot "bin\64bit\$name") -Destination $bin -Force}
 Copy-Item -LiteralPath (Join-Path $ObsRoot 'data\libobs') -Destination (Join-Path $runtime 'data') -Recurse -Force
-foreach($name in @('win-capture','obs-ffmpeg','obs-nvenc','win-wasapi')) {
+foreach($name in @('win-capture','obs-ffmpeg','obs-nvenc','win-wasapi','obs-outputs')) {
     Copy-Item -LiteralPath (Join-Path $ObsRoot "obs-plugins\64bit\$name.dll") -Destination $plugins -Force
     Copy-Item -LiteralPath (Join-Path $ObsRoot "data\obs-plugins\$name") -Destination $data -Recurse -Force
 }

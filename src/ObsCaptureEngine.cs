@@ -192,7 +192,7 @@ sealed class ObsCaptureEngine
             }
             if(!recovering) {Recovery(new IOException("OBS 捕获后台意外退出"));await StopWorker();}
             if(DateTime.UtcNow<nextRetry) return;
-            try {await StartRequested();Message?.Invoke("显示器捕获已恢复，回放重新累计。"+(recording?"录制已在新文件中续录，中断前 MKV 保留。":""));}
+            try {await StartRequested();Message?.Invoke("显示器捕获已恢复，回放重新累计。"+(recording?"录像已在新 MP4 中继续；中断片段可在保存目录查看。":""));}
             catch(Exception ex) {await StopWorker();Recovery(ex);}
         }
         finally {gate.Release();}

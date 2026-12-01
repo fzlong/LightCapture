@@ -70,16 +70,17 @@ static class ScreenshotWindowTests
             var label=window.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<Label>().Single();
             label.TextChanged+=(_,_)=>
             {
-                if(label.Text!="已开始识图") return;
+                if(label.Text!="已触发 AI 识图") return;
                 Regression.Check(label.Visible && label.BackColor==SystemColors.Highlight,"Start notice must be visible.");
                 notifications++; onNotice?.Invoke();
             };
             return label;
         }
-        Task<ScreenshotReading> Read(byte[] png,CancellationToken token)
+        Task<ScreenshotReading> Read(byte[] png,CancellationToken token,Action requestStarted)
         {
             Regression.Check(png.SequenceEqual(saved.Png) && !token.IsCancellationRequested,"Wrong screenshot or canceled recognition.");
             sent++;
+            requestStarted();
             return Task.FromResult(new ScreenshotReading("出口","绿色标志"));
         }
         using(var skipped=new ScreenshotResultWindow(selection))
@@ -103,15 +104,25 @@ static class ScreenshotWindowTests
                 Regression.Check(sent==0,"Start notification came after recognition.");
                 notifiedAt=elapsed.Elapsed;
             });
-            var presentation=shown.PresentAsync(Task.FromResult(saved),Read);
+            var pending=new TaskCompletionSource<ScreenshotReading>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var dispatched=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            label.TextChanged+=(_,_)=>{if(label.Text=="AI 请求已发起 · 等待 Gemini 返回") dispatched.TrySetResult();};
+            var presentation=shown.PresentAsync(Task.FromResult(saved),(png,token,requestStarted)=>
+            {
+                _=Read(png,token,requestStarted);
+                return pending.Task;
+            });
             await Task.Delay(100);
             Regression.Check(sent==0 && notifications==0,"Recognition or notification during the skip window.");
+            await dispatched.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.Delay(1700);
+            Regression.Check(label.Text=="AI 请求已发起 · 等待 Gemini 返回","Waiting indicator disappeared before a response.");
+            pending.SetResult(new("出口","绿色标志"));
             await presentation;
             string text=shown.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<TextBox>().Single().Text;
             Regression.Check(sent==1 && notifications==1 && notifiedAt>=TimeSpan.FromMilliseconds(1950) &&
                 text.Contains("出口") && text.Contains("绿色标志"),"Translation appeared too early or was incomplete.");
-            await Task.Delay(1800);
-            Regression.Check(notifications==1 && label.Text.Contains(Path.GetFileName(saved.Path)) &&
+            Regression.Check(notifications==1 && label.Text=="AI 识图已完成 · "+Path.GetFileName(saved.Path) &&
                 label.BackColor!=SystemColors.Highlight,"Start notice must clear and restore the saved filename.");
         }
         using(var closed=new ScreenshotResultWindow(selection))
@@ -119,8 +130,9 @@ static class ScreenshotWindowTests
             var started=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             bool canceled=false;
             WatchNotice(closed);
-            var presentation=closed.PresentAsync(Task.FromResult(saved),async(_,token)=>
+            var presentation=closed.PresentAsync(Task.FromResult(saved),async(_,token,requestStarted)=>
             {
+                requestStarted();
                 started.SetResult();
                 using var watch=token.Register(()=>canceled=true);
                 await Task.Delay(Timeout.Infinite,token);
