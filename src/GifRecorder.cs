@@ -8,7 +8,7 @@ sealed record GifResult(string File,int Colors,long Bytes,string Encoder,double 
 
 static class GifExporter
 {
-    internal static string Normalize(Settings s)=>$"fps={s.GifFps},scale=w='min({s.GifMaxSide},iw)':h='min({s.GifMaxSide},ih)':force_original_aspect_ratio=decrease:flags=lanczos";
+    internal static string Normalize(Settings s)=>$"fps={s.GifFps},scale=w='min({s.GifMaxWidth},iw)':h='max(1,round(ih*ow/iw))':flags=lanczos";
     public static async Task<GifResult> Export(string input,string output,Settings settings,Action<string>? progress=null)
     {
         var clock=Stopwatch.StartNew();

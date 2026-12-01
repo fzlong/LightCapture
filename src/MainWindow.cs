@@ -122,7 +122,7 @@ sealed class MainWindow : Form
         minimized=new() { Text="打开时收进托盘",Checked=settings.StartMinimized }; Add("最小化启动",minimized);
         replayOnStart=new() { Text="启动后自动开启回放",Checked=settings.ReplayOnLaunch }; Add("自动回放",replayOnStart);
         gifFps=Number(settings.GifFps,8,30); Add("GIF 帧率",gifFps);
-        gifSize=Number(settings.GifMaxSide,320,1920); Add("GIF 最长边（像素）",gifSize);
+        gifSize=Number(settings.GifMaxWidth,320,Settings.GifWidthLimit); Add("GIF 宽度上限（像素）",gifSize);
         gifSeconds=Number(settings.GifMaxSeconds,10,300); Add("GIF 最长录制（秒）",gifSeconds);
         gifQuality=Number(settings.GifQuality,50,100); Add("GIF 色彩与运动质量",gifQuality);
         gifLossyQuality=Number(settings.GifLossyQuality,0,100); Add("GIF 压缩质量（0 跟随）",gifLossyQuality);
@@ -142,7 +142,7 @@ sealed class MainWindow : Form
             settings.SaveFolder=path; settings.Fps=(int)fpsInput.Value; settings.ReplaySeconds=(int)secondsInput.Value; settings.CacheMegabytes=(int)cacheInput.Value;
             settings.DisplayIndex=(int)displayInput.Value; settings.CaptureMethod=captureMethod.SelectedIndex; settings.Quality=(int)qualityInput.Value; settings.SystemAudio=systemAudio.Checked;
             settings.StartMinimized=minimized.Checked; settings.ReplayOnLaunch=replayOnStart.Checked; settings.Hotkeys=keys;
-            settings.GifFps=(int)gifFps.Value; settings.GifMaxSide=(int)gifSize.Value; settings.GifMaxSeconds=(int)gifSeconds.Value; settings.GifQuality=(int)gifQuality.Value;
+            settings.GifFps=(int)gifFps.Value; settings.GifMaxWidth=(int)gifSize.Value; settings.GifMaxSeconds=(int)gifSeconds.Value; settings.GifQuality=(int)gifQuality.Value;
             settings.GifLossyQuality=(int)gifLossyQuality.Value;
             settings.Save(); RegisterKeys(); RefreshState(); Notify(conflicts.Count==0?"设置已保存":"设置已保存，但存在快捷键冲突："+string.Join("、",conflicts));
         }

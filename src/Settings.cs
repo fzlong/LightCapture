@@ -16,10 +16,11 @@ sealed class Settings
     public bool StartMinimized { get; set; }
     public bool ReplayOnLaunch { get; set; }
     public int GifFps { get; set; } = 15;
-    public int GifMaxSide { get; set; } = 1152;
+    public const int GifWidthLimit = 600;
+    public int GifMaxWidth { get; set; } = GifWidthLimit;
     public int GifMaxSeconds { get; set; } = 60;
     public int GifQuality { get; set; } = 85;
-    public int GifLossyQuality { get; set; } = 70; // Zero lets gifski follow GifQuality.
+    public int GifLossyQuality { get; set; } = 60; // Zero lets gifski follow GifQuality.
     public int QualityDefaultsVersion { get; set; } = 1;
     public int HotkeySchemaVersion { get; set; } = 2;
     public string[] Hotkeys { get; set; } = ["Alt+Z","Alt+5","Alt+Shift+F10","Alt+3","Alt+R","Alt+2","Alt+4"];
@@ -38,13 +39,15 @@ sealed class Settings
         {
             var defaults=new Settings();
             if(value.Quality==23) value.Quality=defaults.Quality;
-            if(value.GifMaxSide==960) value.GifMaxSide=defaults.GifMaxSide;
             if(!root.TryGetProperty(nameof(GifQuality),out _) || value.GifQuality==80)
                 value.GifQuality=defaults.GifQuality;
             else if(!root.TryGetProperty(nameof(GifLossyQuality),out _))
                 value.GifLossyQuality=0; // Older custom quality settings controlled both stages.
             value.QualityDefaultsVersion=defaults.QualityDefaultsVersion;
         }
+        if(!root.TryGetProperty(nameof(GifMaxWidth),out _) && root.TryGetProperty("GifMaxSide",out var side) &&
+            side.ValueKind==JsonValueKind.Number && side.TryGetInt32(out int oldLimit))
+            value.GifMaxWidth=Math.Min(oldLimit,GifWidthLimit);
         if(!root.TryGetProperty(nameof(HotkeySchemaVersion),out _)) value.HotkeySchemaVersion=0;
         if(!root.TryGetProperty(nameof(Hotkeys),out _)) value.Hotkeys=[];
         return Upgrade(value);
@@ -81,7 +84,7 @@ sealed class Settings
             value.HotkeySchemaVersion=2;
         }
         else value.Hotkeys=defaults.Hotkeys.Select((key,i)=>Key(i,key)).ToArray();
-        value.GifFps=Math.Clamp(value.GifFps,8,30); value.GifMaxSide=Math.Clamp(value.GifMaxSide,320,1920); value.GifMaxSeconds=Math.Clamp(value.GifMaxSeconds,10,300);
+        value.GifFps=Math.Clamp(value.GifFps,8,30); value.GifMaxWidth=Math.Clamp(value.GifMaxWidth,320,GifWidthLimit); value.GifMaxSeconds=Math.Clamp(value.GifMaxSeconds,10,300);
         value.GifQuality=Math.Clamp(value.GifQuality,50,100);
         value.GifLossyQuality=Math.Clamp(value.GifLossyQuality,0,100);
         return value;

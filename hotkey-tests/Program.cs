@@ -26,14 +26,18 @@ Check(Native.Parse("Alt+F2").Key==0x71,"Function keys regressed.");
 Console.WriteLine("PASS: old hotkeys migrate to Alt+4 screenshot / Alt+5 record, preserving other bindings and avoiding collisions.");
 
 var oldDefaults=Settings.FromJson("""{"Quality":23,"GifMaxSide":960,"GifQuality":80,"ReplaySeconds":300,"CacheMegabytes":1024}""");
-Check(oldDefaults.Quality==20 && oldDefaults.GifMaxSide==1152 && oldDefaults.GifQuality==85,
+Check(oldDefaults.Quality==20 && oldDefaults.GifMaxWidth==600 && oldDefaults.GifQuality==85,
     "Upgrading the old defaults did not enable the clearer recording, replay and GIF settings.");
 Check(oldDefaults.ReplaySeconds==300 && oldDefaults.CacheMegabytes==1024,"Quality migration changed replay limits.");
-Check(oldDefaults.GifLossyQuality==70 && defaults.GifQuality==85 && defaults.GifLossyQuality==70,"Missing or old quality settings did not adopt the tested GIF defaults.");
+Check(oldDefaults.GifLossyQuality==60 && defaults.GifQuality==85 && defaults.GifLossyQuality==60,"Missing or old quality settings did not adopt the tested GIF defaults.");
 var oldCustom=Settings.FromJson("""{"Quality":18,"GifMaxSide":1440,"GifQuality":92,"GifFps":24}""");
-Check(oldCustom.Quality==18 && oldCustom.GifMaxSide==1440 && oldCustom.GifQuality==92 && oldCustom.GifFps==24 && oldCustom.GifLossyQuality==0,
+Check(oldCustom.Quality==18 && oldCustom.GifMaxWidth==600 && oldCustom.GifQuality==92 && oldCustom.GifFps==24 && oldCustom.GifLossyQuality==0,
     "Upgrading customized settings changed the previous encoder behavior.");
-var restoredOldValues=new Settings {Quality=23,GifMaxSide=960,GifQuality=80,GifLossyQuality=66};
+var narrow=Settings.FromJson("""{"GifMaxSide":480,"QualityDefaultsVersion":1}""");
+Check(narrow.GifMaxWidth==480 && defaults.GifMaxWidth==600,"A smaller legacy limit or the default GIF width was lost.");
+var previous=Settings.FromJson("""{"GifMaxSide":1152,"GifLossyQuality":70,"QualityDefaultsVersion":1}""");
+Check(previous.GifMaxWidth==600 && previous.GifLossyQuality==70,"Migrating the width changed a saved compression preference.");
+var restoredOldValues=new Settings {Quality=23,GifMaxWidth=480,GifQuality=80,GifLossyQuality=66};
 var reloaded=Settings.FromJson(JsonSerializer.Serialize(restoredOldValues));
-Check(reloaded.Quality==23 && reloaded.GifMaxSide==960 && reloaded.GifQuality==80 && reloaded.GifLossyQuality==66,"Old values explicitly chosen again did not survive a restart.");
+Check(reloaded.Quality==23 && reloaded.GifMaxWidth==480 && reloaded.GifQuality==80 && reloaded.GifLossyQuality==66,"Explicit settings did not survive a restart.");
 Console.WriteLine("PASS: fresh, legacy and customized recording/GIF quality settings round-trip.");
