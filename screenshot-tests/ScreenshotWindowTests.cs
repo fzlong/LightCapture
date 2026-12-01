@@ -42,7 +42,7 @@ static class ScreenshotWindowTests
             if(failure!=null) throw new InvalidOperationException("Screenshot UI regression: "+failure.Message,failure);
         }
         finally {CloseDesktop(desktop);}
-        Console.WriteLine("PASS: painted three-second hint before release, move to reset, quick save, Enter skip, dispatch after saving and cancellation.");
+        Console.WriteLine("PASS: painted 1.5-second hint before release, move to reset, quick save, Enter skip, dispatch after saving and cancellation.");
     }
 
     static async Task CheckWindows(SavedScreenshot saved)
@@ -55,12 +55,12 @@ static class ScreenshotWindowTests
             SendMessage(held.Handle,0x0201,1,20|(19<<16));  // WM_LBUTTONDOWN
             SendMessage(held.Handle,0x0200,1,240|(99<<16)); // WM_MOUSEMOVE
             using var before=Paint(held);
-            await Task.Delay(2200);
+            await Task.Delay(1100);
             using var early=Paint(held);
-            Regression.Check(PixelChanges(before,early)==0,"The release-to-recognize hint appeared before three seconds.");
-            await Task.Delay(1150);
+            Regression.Check(PixelChanges(before,early)==0,"The release-to-recognize hint appeared before 1.5 seconds.");
+            await Task.Delay(700);
             using var ready=Paint(held);
-            Regression.Check(!selected.IsCompleted && PixelChanges(before,ready)>100,"No visible hint appeared on the held selection after three seconds.");
+            Regression.Check(!selected.IsCompleted && PixelChanges(before,ready)>100,"No visible hint appeared on the held selection after 1.5 seconds.");
             SendMessage(held.Handle,0x0202,0,240|(99<<16)); // WM_LBUTTONUP
             Regression.Check(await selected.WaitAsync(TimeSpan.FromSeconds(1))!=null && held.RecognizeOnRelease,"Releasing the highlighted selection did not request recognition.");
         }
@@ -69,13 +69,13 @@ static class ScreenshotWindowTests
             var selected=moved.SelectAsync();
             Mouse(moved,"OnMouseDown",20,19);
             Mouse(moved,"OnMouseMove",200,90);
-            await Task.Delay(2150);
+            await Task.Delay(1000);
             Mouse(moved,"OnMouseMove",210,92);
             using var afterMove=Paint(moved);
-            await Task.Delay(1250);
+            await Task.Delay(800);
             using var stillWaiting=Paint(moved);
             Regression.Check(PixelChanges(afterMove,stillWaiting)==0,"Continued dragging did not reset the timer.");
-            await Task.Delay(2100);
+            await Task.Delay(1000);
             using var armed=Paint(moved);
             Regression.Check(PixelChanges(afterMove,armed)>100,"The new selection never became ready.");
             Mouse(moved,"OnMouseUp",235,98);
@@ -85,7 +85,7 @@ static class ScreenshotWindowTests
         {
             var selected=skip.SelectAsync();
             Mouse(skip,"OnMouseDown",20,19); Mouse(skip,"OnMouseMove",240,99);
-            await Task.Delay(3300);
+            await Task.Delay(1800);
             Key(skip,Keys.Enter);
             Mouse(skip,"OnMouseUp",240,99);
             Regression.Check(await selected!=null && !skip.RecognizeOnRelease,"Enter did not suppress recognition for the saved area.");

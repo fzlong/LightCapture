@@ -7,7 +7,9 @@ sealed class RegionSelector : Form
     Rectangle selection;
     readonly Bitmap? frozen;
     readonly Rectangle desktop;
-    readonly System.Windows.Forms.Timer holdTimer=new() {Interval=3000};
+    const double HoldSeconds=1.5;
+    static readonly string HoldHint=FormattableString.Invariant($"停稳 {HoldSeconds} 秒可识图");
+    readonly System.Windows.Forms.Timer holdTimer=new() {Interval=(int)(HoldSeconds*1000)};
     bool ready,skipRecognition;
     public bool RecognizeOnRelease {get;private set;}
     public bool ForScreenshot=>frozen!=null;
@@ -102,7 +104,7 @@ sealed class RegionSelector : Form
             Point hint=new(r.Left,Math.Max(4,r.Top-38));
             if(ForScreenshot)
             {
-                action=ready?"松手将识图 · Enter 仅保存":skipRecognition?"松手仅保存":"松手仅保存 · 停稳 3 秒可识图";
+                action=ready?"松手将识图 · Enter 仅保存":skipRecognition?"松手仅保存":"松手仅保存 · "+HoldHint;
                 hint=PointToClient(pointer); hint.Offset(12,24);
             }
             DrawHint(e.Graphics,$"{r.Width} × {r.Height}  ·  {action}",hint);
@@ -110,7 +112,7 @@ sealed class RegionSelector : Form
         else
         {
             var p=PointToClient(pointer); p.Y+=24;
-            DrawHint(e.Graphics,ForScreenshot?"拖动框选 · 松手保存 · 按住停稳 3 秒可识图":"拖动框选 GIF 区域  ·  Esc / 右键取消",p);
+            DrawHint(e.Graphics,ForScreenshot?"拖动框选 · 松手保存 · 按住"+HoldHint:"拖动框选 GIF 区域  ·  Esc / 右键取消",p);
         }
     }
     void DrawHint(Graphics g,string text,Point point)
