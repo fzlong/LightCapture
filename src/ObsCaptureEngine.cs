@@ -136,7 +136,7 @@ sealed class ObsCaptureEngine
         }
         finally {gate.Release();}
     }
-    public async Task SaveReplay()
+    public async Task<string> SaveReplay()
     {
         await gate.WaitAsync();
         try
@@ -145,7 +145,7 @@ sealed class ObsCaptureEngine
             if(!Running||recovering) throw new IOException("正在恢复显示器捕获，恢复后会自动累计回放。");
             var reply=await Request(new("save"),75);
             if(reply.Path==null) throw new IOException("OBS 没有返回已保存的回放文件。");
-            Message?.Invoke("已保存："+reply.Path);
+            return reply.Path;
         }
         finally {gate.Release();}
     }

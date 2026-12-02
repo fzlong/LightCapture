@@ -11,6 +11,8 @@
     <Compile Include="../src/GeminiVision.cs" Link="GeminiVision.cs" />
     <Compile Include="../src/ScreenshotResultWindow.cs" Link="ScreenshotResultWindow.cs" />
     <Compile Include="../src/RegionSelector.cs" Link="RegionSelector.cs" />
+    <Compile Include="../src/ReplayNotice.cs" Link="ReplayNotice.cs" />
+    <Compile Include="../src/RecentCaptures.cs" Link="RecentCaptures.cs" />
     <Compile Include="../src/Native.cs" Link="Native.cs" />
     <Compile Include="../src/Settings.cs" Link="Settings.cs" />
   </ItemGroup>

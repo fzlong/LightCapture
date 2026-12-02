@@ -9,7 +9,9 @@ sealed class RegionSelector : Form
     readonly Rectangle desktop;
     const double HoldSeconds=1.5;
     static readonly string HoldHint=FormattableString.Invariant($"停稳 {HoldSeconds} 秒可识图");
-    readonly System.Windows.Forms.Timer holdTimer=new() {Interval=(int)(HoldSeconds*1000)};
+    readonly System.Windows.Forms.Timer holdTimer=new() {Interval=40};
+    readonly System.Diagnostics.Stopwatch holdClock=new();
+    Rectangle hintBounds;
     bool ready,skipRecognition;
     public bool RecognizeOnRelease {get;private set;}
     public bool ForScreenshot=>frozen!=null;
@@ -22,7 +24,14 @@ sealed class RegionSelector : Form
         ShowInTaskbar=false; TopMost=true; StartPosition=FormStartPosition.Manual;
         Bounds=this.desktop; BackColor=Color.Black; Opacity=ForScreenshot?1:.38;
         Cursor=Cursors.Cross; DoubleBuffered=true; KeyPreview=true;
-        holdTimer.Tick+=(_,_)=>{holdTimer.Stop();ready=true;Refresh();};
+        holdTimer.Tick+=(_,_)=>
+        {
+            if(holdClock.Elapsed.TotalSeconds>=HoldSeconds)
+            {
+                holdTimer.Stop();ready=true;Refresh();
+            }
+            else if(!hintBounds.IsEmpty) Invalidate(hintBounds);
+        };
     }
     public Task<Rectangle?> SelectAsync()
     {
@@ -59,8 +68,8 @@ sealed class RegionSelector : Form
         var next=Between(start,end,desktop,ForScreenshot);
         if(next==selection) return;
         selection=next; ready=false;
-        holdTimer.Stop();
-        if(ForScreenshot && !skipRecognition && next.Width>0 && next.Height>0) holdTimer.Start();
+        holdTimer.Stop();holdClock.Reset();
+        if(ForScreenshot && !skipRecognition && next.Width>0 && next.Height>0) {holdClock.Start();holdTimer.Start();}
     }
     protected override void OnMouseUp(MouseEventArgs e)
     {
@@ -89,8 +98,8 @@ sealed class RegionSelector : Form
         r.Offset(-Left,-Top);
         if(frozen!=null)
         {
-            e.Graphics.DrawImageUnscaled(frozen,0,0);
-            using var outside=new Region(ClientRectangle);
+            e.Graphics.DrawImage(frozen,e.ClipRectangle,e.ClipRectangle,GraphicsUnit.Pixel);
+            using var outside=new Region(e.ClipRectangle);
             outside.Exclude(r);
             using var shade=new SolidBrush(Color.FromArgb(90,Color.Black));
             e.Graphics.FillRegion(shade,outside);
@@ -124,7 +133,15 @@ sealed class RegionSelector : Form
         point.X=Math.Clamp(point.X,bounds.Left+4,Math.Max(bounds.Left+4,bounds.Right-size.Width-20));
         point.Y=Math.Clamp(point.Y,bounds.Top+4,Math.Max(bounds.Top+4,bounds.Bottom-size.Height-16));
         var box=new Rectangle(point,new Size(size.Width+16,size.Height+12));
+        hintBounds=box;
         g.FillRectangle(ready?SystemBrushes.Highlight:Brushes.Black,box);
         TextRenderer.DrawText(g,text,font,new Point(point.X+8,point.Y+6),ready?SystemColors.HighlightText:Color.White);
+        if(ForScreenshot && anchor!=null && !skipRecognition && holdClock.IsRunning)
+        {
+            var line=new Rectangle(box.Left+2,box.Bottom-4,box.Width-4,3);
+            g.FillRectangle(Brushes.DimGray,line);
+            line.Width=(int)(line.Width*Math.Min(1,holdClock.Elapsed.TotalSeconds/HoldSeconds));
+            g.FillRectangle(Brushes.Turquoise,line);
+        }
     }
 }

@@ -25,7 +25,18 @@ static class HybridFileTests
             foreach(byte[] invalid in new byte[][] {[],media,[..index,..media],fragmented,finished[..^1],[..media,..Box("moov",[])],[..finished,0], [0,0,0,1,109,100,97,116,255,255,255,255,255,255,255,255]})
                 if(HybridRecording.HasFinalIndex(new MemoryStream(invalid))) throw new Exception("Accepted an incomplete recording");
             var file=HybridRecording.Reserve(dir.FullName);
+            foreach(int version in new[]{0,1})
+            {
+                var header=new byte[version==0?20:32];header[0]=(byte)version;
+                BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(version==0?12:20),1000);
+                ulong ticks=version==0?42345UL:42424242420UL;
+                if(version==0) BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(16),(uint)ticks);
+                else BinaryPrimitives.WriteUInt64BigEndian(header.AsSpan(24),ticks);
+                File.WriteAllBytes(file.PartialPath,[..media,..Box("moov",Box("mvhd",header),true)]);
+                if(Mp4Box.MovieSeconds(file.PartialPath)!=ticks/1000.0) throw new Exception("Incorrect saved MP4 duration");
+            }
             File.WriteAllBytes(file.PartialPath,fragmented);
+            if(Mp4Box.MovieSeconds(file.PartialPath)!=null) throw new Exception("Invented a duration for an incomplete file");
             bool rejected=false;
             try {file.Publish();} catch(IOException) {rejected=true;}
             if(!rejected || File.Exists(file.FinalPath) || !File.ReadAllBytes(file.PartialPath).SequenceEqual(fragmented)) throw new Exception("Failed to preserve interrupted capture");

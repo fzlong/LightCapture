@@ -5,6 +5,7 @@ sealed class ScreenshotResultWindow : Form
     readonly Label status=new() {Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,UseMnemonic=false,Text="正在保存截图到桌面…"};
     readonly TextBox result=new() {Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Text="截图保存后开始识图。"};
     readonly Button dismiss=new() {Text="关闭 (Esc)",AutoSize=true,Anchor=AnchorStyles.Right};
+    readonly Button copyTranslation=new() {Text="复制译文",AutoSize=true,Enabled=false};
     CancellationTokenSource? active;
 
     public ScreenshotResultWindow(Rectangle selection)
@@ -19,7 +20,14 @@ sealed class ScreenshotResultWindow : Form
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute,34)); layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute,38));
-        layout.Controls.Add(status,0,0); layout.Controls.Add(result,0,1); layout.Controls.Add(dismiss,0,2); Controls.Add(layout);
+        var actions=new FlowLayoutPanel {Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft,WrapContents=false,Margin=Padding.Empty};
+        actions.Controls.Add(dismiss);actions.Controls.Add(copyTranslation);
+        layout.Controls.Add(status,0,0); layout.Controls.Add(result,0,1); layout.Controls.Add(actions,0,2); Controls.Add(layout);
+        copyTranslation.Click+=(_,_)=>{
+            if(copyTranslation.Tag is not string translation) return;
+            try {Clipboard.SetText(translation);copyTranslation.Text="已复制";}
+            catch(System.Runtime.InteropServices.ExternalException) {status.Text="剪贴板正忙，请再试一次。";}
+        };
         dismiss.Click+=(_,_)=>Close();
     }
 
@@ -48,6 +56,7 @@ sealed class ScreenshotResultWindow : Form
             status.ResetBackColor(); status.ResetForeColor();
             status.Text="AI 识图已完成 · "+filename;
             result.Text=$"中文译文\r\n{reading.Translation}\r\n\r\n画面说明\r\n{reading.Description}";
+            copyTranslation.Tag=reading.Translation;copyTranslation.Enabled=true;
             result.SelectionStart=0; result.SelectionLength=0;
         }
         catch(OperationCanceledException) when(lifetime.IsCancellationRequested) { }

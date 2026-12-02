@@ -1,5 +1,3 @@
-using System.Buffers.Binary;
-
 namespace LightCapture;
 
 sealed record HybridRecording(string FinalPath,string PartialPath)
@@ -50,26 +48,16 @@ sealed record HybridRecording(string FinalPath,string PartialPath)
 
     internal static bool HasFinalIndex(Stream input)
     {
-        Span<byte> header=stackalloc byte[8];
         bool media=false,index=false;
         while(input.Position<input.Length)
         {
-            long start=input.Position;
-            if(input.Length-start<8) return false;
-            input.ReadExactly(header);
-            ulong size=BinaryPrimitives.ReadUInt32BigEndian(header);
-            bool mdat=header[4..].SequenceEqual("mdat"u8),moov=header[4..].SequenceEqual("moov"u8);
-            if(header[4..].SequenceEqual("moof"u8)) return false;
-            if(size==1)
+            if(!Mp4Box.TryRead(input,input.Length,out var box) || box.Type==Mp4Box.Moof) return false;
+            if(box.End>input.Position)
             {
-                if(input.Length-input.Position<8) return false;
-                input.ReadExactly(header); size=BinaryPrimitives.ReadUInt64BigEndian(header);
+                if(box.Type==Mp4Box.Mdat) media=true;
+                if(box.Type==Mp4Box.Moov && media) index=true;
             }
-            else if(size==0) size=(ulong)(input.Length-start);
-            if(size<(ulong)(input.Position-start) || size>(ulong)(input.Length-start)) return false;
-            long next=start+(long)size;
-            if(next>input.Position) {if(mdat) media=true; if(moov && media) index=true;}
-            input.Position=next;
+            input.Position=box.End;
         }
         return media && index;
     }

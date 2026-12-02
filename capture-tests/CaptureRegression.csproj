@@ -6,6 +6,7 @@
     <Compile Include="..\src\Settings.cs" Link="Settings.cs"/>
     <Compile Include="..\src\Native.cs" Link="Native.cs"/>
     <Compile Include="..\src\HybridRecording.cs" Link="HybridRecording.cs"/>
+    <Compile Include="..\src\Mp4Box.cs" Link="Mp4Box.cs"/>
     <PackageReference Include="NAudio" Version="2.2.1"/>
   </ItemGroup>
 </Project>

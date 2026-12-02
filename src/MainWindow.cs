@@ -8,6 +8,10 @@ sealed class MainWindow : Form
     readonly GifRecorder gif;
     readonly FpsMonitor fps=new();
     readonly FpsOverlay overlay=new();
+    readonly ReplayNotice replayNotice=new();
+    readonly Label replayStatus=new() {Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,UseMnemonic=false};
+    readonly ToolTip replayDetails=new();
+    readonly RecentCaptures recent;
     readonly Icon appIcon=AppIcon.Load();
     readonly NotifyIcon tray;
     readonly System.Windows.Forms.Timer timer=new() { Interval=1000 };
@@ -16,7 +20,7 @@ sealed class MainWindow : Form
     readonly List<TextBox> keyBoxes=new();
     readonly List<string> conflicts=new();
     readonly bool background;
-    bool exiting,busy,ticking,fpsStarting,gifBusy,updatingStartup,savingScreenshot;
+    bool exiting,busy,ticking,fpsStarting,gifBusy,updatingStartup,savingScreenshot,savingReplay;
     RegionSelector? selector;
     CancellationTokenSource? screenshotSelection;
     ScreenshotResultWindow? screenshotResult;
@@ -30,20 +34,22 @@ sealed class MainWindow : Form
     public MainWindow(bool background)
     {
         this.background=background;
+        recent=new(()=>settings.SaveFolder,Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
         engine=new(settings); engine.Message+=Notify;
         gif=new(settings); gif.Message+=Notify;
         Text="LightCapture · 轻录 v"+typeof(MainWindow).Assembly.GetName().Version?.ToString(3); Size=new(560,830); MinimumSize=new(510,760);
         StartPosition=FormStartPosition.CenterScreen; Font=new("Microsoft YaHei UI",10); Icon=appIcon;
         var tabs=new TabControl { Dock=DockStyle.Fill };
-        var home=new TabPage("录制菜单") { Padding=new Padding(18) };
+        var home=new TabPage("录制菜单") { Padding=new Padding(14),AutoScroll=true };
         var prefs=new TabPage("设置与快捷键") { Padding=new Padding(16),AutoScroll=true };
         tabs.TabPages.AddRange([home,prefs]); Controls.Add(tabs);
         actionButtons=names.Select(_=>new Button()).ToArray();
-        var grid=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=actionButtons.Length+4 };
+        var grid=new TableLayoutPanel { Dock=DockStyle.Fill,MinimumSize=new Size(0,615),ColumnCount=1,RowCount=actionButtons.Length+6 };
         grid.ColumnStyles.Add(new(SizeType.Percent,100));
-        grid.RowStyles.Add(new(SizeType.Absolute,68));
-        foreach(var _ in actionButtons) grid.RowStyles.Add(new(SizeType.Absolute,54));
-        grid.RowStyles.Add(new(SizeType.Absolute,48)); grid.RowStyles.Add(new(SizeType.Percent,100)); grid.RowStyles.Add(new(SizeType.Absolute,45));
+        grid.RowStyles.Add(new(SizeType.Absolute,56));
+        foreach(var _ in actionButtons) grid.RowStyles.Add(new(SizeType.Absolute,46));
+        grid.RowStyles.Add(new(SizeType.Absolute,36)); grid.RowStyles.Add(new(SizeType.Absolute,27)); grid.RowStyles.Add(new(SizeType.Absolute,126));
+        grid.RowStyles.Add(new(SizeType.Percent,100)); grid.RowStyles.Add(new(SizeType.Absolute,40));
         grid.Controls.Add(new Label { Text="LightCapture  /  轻录\nAV1 NVENC · OBS Hybrid MP4",AutoSize=false,Dock=DockStyle.Fill,Font=new(Font.FontFamily,13,FontStyle.Bold) },0,0);
         for(int i=0;i<actionButtons.Length;i++)
         {
@@ -51,8 +57,10 @@ sealed class MainWindow : Form
             b.FlatStyle=FlatStyle.System; b.Click+=async(_,_)=>await Act(id); grid.Controls.Add(b,0,i+1);
         }
         var open=new Button { Text="打开保存文件夹",Dock=DockStyle.Fill }; open.Click+=(_,_)=> { Directory.CreateDirectory(settings.SaveFolder); Process.Start(new ProcessStartInfo(settings.SaveFolder) { UseShellExecute=true }); };
-        grid.Controls.Add(open,0,actionButtons.Length+1); grid.Controls.Add(status,0,actionButtons.Length+2);
-        var hide=new Button { Text="收进托盘 · Alt+Z 再次打开",Dock=DockStyle.Fill }; hide.Click+=(_,_)=>Hide(); grid.Controls.Add(hide,0,actionButtons.Length+3); home.Controls.Add(grid);
+        grid.Controls.Add(open,0,actionButtons.Length+1);grid.Controls.Add(replayStatus,0,actionButtons.Length+2);
+        grid.Controls.Add(recent,0,actionButtons.Length+3);grid.Controls.Add(status,0,actionButtons.Length+4);
+        var hide=new Button { Text="收进托盘 · Alt+Z 再次打开",Dock=DockStyle.Fill }; hide.Click+=(_,_)=>Hide(); grid.Controls.Add(hide,0,actionButtons.Length+5); home.Controls.Add(grid);
+        recent.VisibleChanged+=(_,_)=>RefreshRecent();
         BuildSettings(prefs);
         var context=new ContextMenuStrip();
         context.Items.Add("打开菜单",null,(_,_)=>ShowMenu());
@@ -189,20 +197,53 @@ sealed class MainWindow : Form
         if(id==4) { await ToggleFps(); return; }
         if(id==5) { await ToggleGif(); return; }
         if(id==6) { await TakeScreenshot(); return; }
-        if(busy) {Notify("正在处理录制或保存请求，请稍候。");return;} busy=true;
+        if(busy)
+        {
+            if(id==3 && !savingReplay) ShowReplayFeedback("回放未保存 · 请等当前操作结束后再试",6000);
+            else if(id!=3) Notify("正在处理录制或保存请求，请稍候。");
+            return;
+        }
+        busy=true;
         try
         {
             status.Text="正在处理…";
             switch(id)
             {
-                case 1: await engine.ToggleRecording(); break;
+                case 1: await engine.ToggleRecording();RefreshRecent();break;
                 case 2: await engine.ToggleReplay(); Notify(engine.Replay?engine.Recovering?"即时回放已请求开启，正在恢复显示器捕获":"即时回放已开启，游戏和桌面连续缓存在内存":"即时回放已关闭"); break;
-                case 3: await engine.SaveReplay(); break;
+                case 3: await SaveReplayWithFeedback();break;
             }
             RefreshState();
         }
         catch(Exception ex) { Notify(ex.Message); }
         finally { busy=false; }
+    }
+    void RefreshRecent() {if(recent.Visible && !exiting) _=recent.ReloadAsync();}
+    void ShowReplayFeedback(string message,int milliseconds)
+    {
+        var screens=Screen.AllScreens;
+        var screen=screens[Math.Clamp(settings.DisplayIndex,0,screens.Length-1)];
+        replayStatus.Text=message;replayDetails.SetToolTip(replayStatus,message);
+        replayNotice.Display(message,screen.WorkingArea,milliseconds);
+    }
+    async Task SaveReplayWithFeedback()
+    {
+        savingReplay=true;
+        try
+        {
+            ShowReplayFeedback("正在保存回放…",0);
+            string file=await engine.SaveReplay();
+            RefreshRecent();
+            double? seconds=null;
+            try {seconds=await Task.Run(()=>Mp4Box.MovieSeconds(file));}
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException) { }
+            string result=seconds is {} duration?$"回放已保存 · {duration:0.#} 秒":"回放文件已生成 · 无法读取时长";
+            ShowReplayFeedback(result,3500);
+            status.Text="回放文件 · "+Path.GetFileName(file);
+            LogMessage(result+" · "+file);
+        }
+        catch(Exception ex) {ShowReplayFeedback("回放未保存 · "+ex.Message,6500);LogMessage(replayStatus.Text);status.Text="回放保存失败";}
+        finally {savingReplay=false;}
     }
     async Task ToggleGif()
     {
@@ -214,7 +255,7 @@ sealed class MainWindow : Form
         {
             if(gif.Recording)
             {
-                var export=gif.StopAndExport(); RefreshState(); await export;
+                var export=gif.StopAndExport(); RefreshState(); await export;RefreshRecent();
             }
             else
             {
@@ -286,6 +327,7 @@ sealed class MainWindow : Form
             }
             catch(Exception ex) {previewError=ex.Message;}
             var saved=await saving;
+            RefreshRecent();
             status.Text="截图已保存到桌面 · "+Path.GetFileName(saved.Path);
             if(previewError!=null) Notify("截图已保存到桌面，识图窗口打开失败："+previewError);
         }
@@ -328,6 +370,10 @@ sealed class MainWindow : Form
         if(InvokeRequired) { BeginInvoke(()=>Notify(message)); return; }
         status.Text=message;
         tray.BalloonTipTitle="LightCapture · 轻录"; tray.BalloonTipText=message.Length>220?message[..220]:message; tray.ShowBalloonTip(2500);
+        LogMessage(message);
+    }
+    static void LogMessage(string message)
+    {
         try { Directory.CreateDirectory(Settings.DataFolder); File.AppendAllText(Path.Combine(Settings.DataFolder,"app.log"),$"{DateTime.Now:O} {message}\n"); } catch { }
     }
     async Task Exit()
@@ -342,7 +388,7 @@ sealed class MainWindow : Form
         catch(Exception ex) { MessageBox.Show("退出前保存失败，原始文件已保留，请查看日志。\n"+ex.Message,"LightCapture"); }
         finally
         {
-            fps.Dispose(); overlay.Dispose(); tray.Visible=false; tray.Dispose(); appIcon.Dispose();
+            fps.Dispose(); overlay.Dispose(); replayNotice.Dispose();replayDetails.Dispose();tray.Visible=false; tray.Dispose(); appIcon.Dispose();
             for(int i=1;i<=names.Length;i++) Native.UnregisterHotKey(Handle,i);
             busy=false; Close();
         }
